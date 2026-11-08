@@ -1,0 +1,17 @@
+# 0831 변경분에서 .bat 7개의 줄바꿈을 LF → CRLF 로 고쳤다.
+# git 의 자동 줄바꿈 변환이 이것을 되돌리지 않도록 고정한다.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+*.py    text eol=lf
+*.js    text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+
+*.png   binary
+*.ico   binary
+*.jpg   binary

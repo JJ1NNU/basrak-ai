@@ -1,0 +1,470 @@
+# =============================================================================
+# CNNimals STEP2 — MDV6-rtdetr-c 파인튜닝 config
+# 실험 ID: mdv6_rtdetr_c_gold_v1   |  대상 환경: Google Colab Free T4 (16GB)
+#
+# ⚠️ 이 실험의 정식 명칭은 "동물 탐지 베이스라인"이 아니라
+#    ★ "평두메2·5 조류 베이스라인" ★ 이다. (STATUS §9 선결과제 5)
+#    골드셋 포유류 박스 = 0편. 포유류 성능은 이 실험으로 측정 불가하며,
+#    이 가중치로 사전학습 MDv6를 "교체" 배포하는 것은 STATUS §10 기준 금지.
+#    배포 검토는 union/캐스케이드로만 (eval.union_with_pretrained: true).
+#
+# CLI 오버라이드:
+#   python -m camtrap.train.train --config <이 파일> --set train.imgsz=640 train.batch=8
+# =============================================================================
+
+run:
+  name: mdv6_rtdetr_c_exp002
+                              # ★ 실험을 바꿀 때마다 반드시 새 이름으로 바꿀 것.
+                              #   2026-08-07 사고: 이름이 같아 exp-001 산출물(nc=1)을
+                              #   자기 체크포인트로 오인해 이어받았다. train.py 가 이제
+                              #   클래스 수를 대조해 막지만, 이름 분리가 1차 방어선이다.
+  fold: fold_A                # data.split.folds 중 하나. 폴드마다 별도 run.
+  seed: 42                    # 재현성 3종 ①. 최종 주장은 3시드(42/1337/2026).
+  deterministic: true         # T4에서 5~15% 느려지지만 베이스라인은 재현성 우선.
+  tags: [baseline, bird_only, site2_site5, gt_grid_1fps]
+
+# -----------------------------------------------------------------------------
+# 경로 — 하드코딩 금지. 전부 환경변수 기본값 + 여기서 덮어쓰기 가능.
+# -----------------------------------------------------------------------------
+paths:
+  data_root:   ${env:DATA_ROOT}      # 예: /content/drive/MyDrive/camtrap/data
+  output_root: ${env:OUTPUT_ROOT}    # 예: /content/drive/MyDrive/camtrap/outputs
+  scratch:     ${env:SCRATCH}        # 예: /content/work  ← Colab 로컬 디스크
+
+  # --- 입력 (사용자가 직접 채우는 곳) ---------------------------------------
+  # data_root 기준 상대경로. 절대경로를 써도 동작한다.
+  coco_json:    gold/merged_coco.json
+  video_index:  gold/video_index.csv
+  manifest_csv: gold/labels_all_모름제외.csv   # 1,931편 매니페스트(rel_path 포함)
+
+  # ★ 원본 영상 루트. data_root와 별개 위치에 있어도 되도록 환경변수로 분리했다.
+  #   이 폴더 바로 아래에 평두메1~6 이 있어야 하고, manifest_csv 의 rel_path
+  #   (예: 평두메1/동물 없음/day/RCNX0001_0.MP4) 가 여기에 이어 붙는다.
+  #   노트북 1번 셀에서 VIDEOS_ROOT 를 설정한다.
+  videos_dir:   ${env:VIDEOS_ROOT}
+  frames_dir:   frames_gtgrid/       # extract_frames --mode gt_grid 출력
+  frames_policy_dir: frames_policy/  # extract_frames --mode policy 출력(추론용)
+  packs_dir:    packs/               # frames_gtgrid.tar 등 패킹본
+  weights_cache: weights/            # MDV6 사전학습 .pt 캐시
+
+# -----------------------------------------------------------------------------
+# 데이터
+# -----------------------------------------------------------------------------
+data:
+  # --- 소스 필터 -------------------------------------------------------------
+  # ⚠️ 2026-08-05 정정: boxes_csv 를 **다시 포함**한다.
+  #    이전에 "빈 이미지 0편 / 55%가 정확히 1박스 / 평두메3·4가 1:1"을 근거로
+  #    검출기 출력으로 의심해 제외했으나, 실제 원인은 **기록 규약**이었다.
+  #    boxes_csv 는 박스가 있는 프레임만 CSV에 남기고 빈 프레임은 생략한다.
+  #    → 생략된 프레임은 '빈 프레임'으로 채워 넣어야 한다 (implicit_empty_frames).
+  #    복구 효과: 클립 169→359, 박스 31,885→45,036,
+  #              평두메1·3·4가 처음으로 학습·평가에 들어온다(6개 사이트 전부 확보).
+  sources:
+    coco_detection: true      #   868img /10,152box / 평두메5 / 빈 프레임 명시적으로 기록
+    bird:           true      # 1,293img /17,185box / 평두메5 / 평두메 원본 확인됨
+    result:         true      # 2,194img / 4,548box / 평두메2·5·6 / 빈 프레임 기록
+    boxes_csv:      true      # 3,957img /13,151box / 평두메1·2·3·4 / ★빈 프레임 생략됨
+    mammal_batch:   true      # 1,146img / 1,417box / 포유류 53편 + 평두메1 조류 16편
+                              #   2026-08-07 추가. ★빈 프레임 생략됨 / 인덱스 0-based
+
+  # --- 클래스 -----------------------------------------------------------------
+  # ★ 2026-08-05 변경: single_cls 를 버리고 **MDv6 원본 3클래스 헤드를 그대로 유지**한다.
+  #   이유: single_cls=true 로 nc=1을 만들면 ultralytics 가 검출 헤드를 새로 초기화한다.
+  #        백본을 freeze 해도 정작 박스를 그리는 부분이 처음부터 재학습되고,
+  #        그 결과 **크기 사전확률(size prior)이 학습 데이터 쪽으로 통째로 밀린다.**
+  #        exp-001에서 실측: 192+px recall 0.977(사전학습) → 0.619(파인튜닝).
+  #        육안 확인에서도 "포유류 머리·몸통을 따로 박스"하는 축소 편향이 관찰됨.
+  #   방식: names 는 원본과 동일한 3클래스, 우리 GT 박스는 전부 class 0(animal).
+  #        person/vehicle 은 학습 신호가 없지만 헤드가 보존되어
+  #        ① shape 불일치로 인한 초기화가 없고
+  #        ② 사람·차량 오탐 별도 집계(STATUS §5-⑤)가 계속 가능하다.
+  classes: [animal, person, vehicle]
+  gt_class_index: 0           # 우리 박스는 모두 animal
+  single_cls: false           # ★ true 로 되돌리지 말 것
+
+  # --- ★ GT 프레임 ↔ 신규 추출 프레임 정렬 규칙 (이번 판의 핵심) ---------------
+  # 골드셋 COCO의 file_name 은 소스마다 규칙이 다르고, bird(Roboflow)는
+  # 재현 불가능한 해시가 붙어 있다:
+  #   coco_detection : {clip}_{i:04d}.jpg                    i는 1부터
+  #   result         : {clip}_{i:04d}.jpg                    i는 1부터
+  #   bird           : {clip}_MP4-{i:04d}_jpg.rf.{HASH}.jpg  i는 0부터  ← 해시 재현 불가
+  # → 파일명으로 매칭할 수 없다. **(clip, 1fps 격자 인덱스)로 매칭**한다.
+  #   격자 k = 1,2,3,... (k번째 프레임 = t=(k-1)초). k = i + offset.
+  frame_index:
+    grid_fps: 1.0             # extract_frames --mode gt_grid 와 반드시 일치
+    offset:                   # 격자 k = 파일명 인덱스 i + offset  (k=1 → t=0초)
+      coco_detection: 0       # i는 1부터 → k=i
+      result:         0       # i는 1부터 → k=i
+      bird:           1       # i는 0부터 → k=i+1   (Roboflow, 해시 재현 불가)
+      boxes_csv:      1
+      mammal_batch:   1       # 파일명 {clip}_{i:04d}s.jpg, i는 0부터 (69클립 중 64클립)       # i는 0부터 → k=i+1
+                              # 실측: 190클립 중 183클립이 인덱스 0에서 시작, 최대 30
+    # ★ 빈 프레임을 생략한 소스. 이 소스의 클립에서는
+    #   "추출된 격자 프레임 중 COCO에 없는 프레임" = **빈 프레임(박스 0개)** 로 채운다.
+    #   채우지 않으면 그 프레임들이 학습·평가에서 통째로 사라져
+    #   ① hard negative 를 잃고 ② 오탐을 셀 수 없게 된다.
+    #   실측 증거: boxes_csv 190클립 중 23클립이 인덱스 비연속(중간이 비어 있음).
+    implicit_empty_frames: [boxes_csv, mammal_batch]
+    strict: true
+    tail_tolerance: 2         # 꼬리 결손(추출 경계 반올림) 허용치. 중간 결손은 정렬 오류로 제외.
+                              # ⚠️ implicit_empty_frames 소스에는 적용되지 않는다
+                              #    (그 소스는 애초에 프레임이 듬성듬성한 것이 정상)
+
+  # --- 프레임 샘플링 ---------------------------------------------------------
+  sampling:
+    # 학습·평가용(gt_grid): GT가 1fps 전구간 격자로 만들어져 있으므로 동일하게 추출.
+    grid_fps: 1.0
+    # 운영 추론용(policy): 확정 규칙 — 0~3초 5fps + 3초 이후 끝까지 1fps
+    head_seconds: 3.0
+    head_fps: 5.0
+    tail_fps: 1.0
+    full_coverage: true       # ★ "초반만 보면 된다" 금지. 첫 등장 꼬리 최대 27초.
+    # ⚠️ 5fps 구간의 추가 프레임에는 GT가 없다. **학습에 절대 넣지 않는다.**
+    #    라벨 없는 프레임을 넣으면 그 안의 동물이 배경(negative)으로 학습된다.
+
+  # --- 빈영상 hard negative (학습용) ------------------------------------------
+  # ★ 2026-08-05 활성화. 이전에는 배경 shortcut 위험을 이유로 껐으나,
+  #   exp-001에서 **측정된 재앙**이 가설적 위험보다 컸다:
+  #     · train 프레임 중 빈 프레임이 12%뿐(1,525장 중 약 160장), 그마저 전부 수면
+  #     · 배포 코퍼스는 51.4%가 빈 영상
+  #     · 결과: 빈 물 위에 conf 0.85~0.91로 오리를 그림 → 빈영상 제거율 0.000
+  #             (사전학습 MDv6는 같은 영상에서 0.19~0.45, conf 0.3에서 제거율 0.551)
+  #   → 배포 코퍼스 비율에 맞춰 빈 프레임을 자동 주입한다.
+  empty_video_negatives:
+    enabled: true
+    ratio: 0.5                # ★ "동물이 있는 train 프레임 수"의 이 비율만큼 빈 프레임 추가.
+                              #   0.5 → 최종 train 의 약 1/3이 빈 프레임.
+                              #   1.0 으로 올리면 배포 코퍼스(51.4%)와 같아진다.
+                              #   ⚠️ 올릴수록 오탐은 줄지만 recall 이 깎일 수 있다.
+                              #      반드시 '영상 recall 1.0 유지' 조건 아래서만 조정한다.
+    site_balanced: true       # ★ 학습 사이트에 라운드로빈으로 균등 배분.
+                              #   한 사이트가 고갈되면 나머지에 재분배한다.
+                              #   목적: 수면(평두메5) 배경만 음성으로 배우는 것을 막는다.
+                              #   평두메1은 빈영상 603편으로 **수풀·육상 배경의 최대 공급원**이다.
+    max_frames_per_video: 14  # ★ 6 → 14 (2026-08-07).
+                              # exp-002 실측: ratio 0.5 를 걸었으나 영상당 상한에 막혀
+                              # 실제 주입은 900장(train의 19.8%)에 그쳤다. 목표는 33%다.
+                              # ⚠️ 올릴수록 영상 다양성은 줄고 프레임 중복은 는다. 14가 타협점.   # 한 영상에서 너무 많이 뽑으면 그 장면에 과적합된다.
+    splits: [train, val]      # ★ val 추가 (2026-08-07).
+                              # val 에 빈 프레임이 없으면 **오탐 증가를 조기종료가 감지하지 못한다**.
+                              # exp-001에서 포유류가 망가지고 수풀 오탐이 폭증하는 내내
+                              # val 지표는 계속 좋아졌다(STATUS §11 원인 3).
+                              # test 는 평가 하네스가 eval.negatives 로 따로 넣는다.
+    exclude_gold_clips: true  # 골드셋 클립과 겹치지 않게
+    exclude_test_sites: true  # ★ 반드시 true. test 사이트 빈영상을 학습에 넣으면
+                              #   사이트 홀드아웃이 깨진다.
+    site_cap_multiple: 0      # 0 = 상한 없음(요청대로 순수 사이트 균등).
+                              # ⚠️ 실측 위험: fold_A 에서 평두메3은 양성 4클립 vs 주입 80클립이
+                              #    되어 그 사이트가 95% 음성이 된다. 배경 shortcut 우려.
+                              #    2.0 으로 두면 사이트별 주입량을 (양성 프레임 × ratio × 2)로
+                              #    제한한다. 사이트별 recall 이 특정 사이트에서만 떨어지면 켤 것.
+    seed: 42
+    # ⚠️ 남은 위험: 양성 예제가 0편인 사이트(평두메1·3·4)에 음성만 대량 주입하면
+    #    "이 배경 = 동물 없음" shortcut 이 생길 수 있다.
+    #    → 해당 사이트의 포유류 GT 확보가 완료되기 전까지 사이트별 recall 을 반드시 감시할 것.
+
+  # --- 분할 -----------------------------------------------------------------
+  split:
+    unit: clip                # ★ 프레임 아님. 인접 프레임 누수 = mAP 허수
+    scheme: site_holdout
+    # boxes_csv 복구로 **6개 사이트가 모두 확보**되었다. 실측(2026-08-05):
+    #   평두메2  224클립 / 5,068img / 14,676box / 야간 748img
+    #   평두메5  108클립 / 2,679img / 29,800box / 야간 254img
+    #   평두메1   14클립 /   292img /    347box / 야간  30img
+    #   평두메3    5클립 /   113img /    113box
+    #   평두메4    5클립 /    70img /     70box
+    #   평두메6    3클립 /    90img /     30box
+    # → fold_A/B 는 학습량 차이가 약 2배로 줄었다(이전 14배).
+    #   fold_C 는 소사이트 4곳을 묶어야 겨우 27클립이다. 통계가 아니라 사례로 본다.
+    folds:
+      fold_A: {test: [평두메2]}              # train 135클립/3,244img/30,360box
+      fold_B: {test: [평두메5]}              # train 251클립/5,633img/15,236box
+      fold_C: {test: [평두메1, 평두메3, 평두메4, 평두메6]}   # test 27클립/565img/560box
+    # ★ 2026-08-07 추가: 학습 사이트별 양성 클립 상한.
+    #   평두메5 오리떼 108클립이 전체 박스의 64%(29,800/46,453)를 차지한다.
+    #   상한을 두지 않으면 exp-001의 오리 편향이 그대로 재현된다.
+    #   fold_A 기준 실측: 상한 없음 → 포유류 박스 비중 2.0% / 상한 40 → 3.5% / 상한 25 → 6.8%
+    #   ⚠️ test 사이트에는 적용하지 않는다(평가는 전량으로 해야 한다).
+    #   ⚠️ 오리를 너무 줄이면 조류 밀집 성능이 떨어진다. 40에서 시작해 ablation.
+    max_clips_per_site:
+      평두메5: 40
+    max_clips_seed: 42        # 상한 적용 시 어느 클립을 남길지 결정하는 시드
+
+    val_ratio: 0.15
+    val_stratify_by: [source, day_night]
+    seed: 42
+
+  # --- 주야 -----------------------------------------------------------------
+  day_night:
+    field: day_night          # COCO 이미지 메타에 부착됨 (sat_mean<15 기준, 확정)
+    mode: unified             # ⚠️ STATUS §1 확정값은 "야간 별도 학습"이나,
+                              #    boxes_csv 제외 후 야간은 476img(전체의 10.9%)뿐이고
+                              #    fold_A train 기준 254img → 별도 모델이 성립하지 않는다.
+                              #    → 이번 베이스라인만 unified + 야간 시뮬레이션 증강으로 대체.
+                              #    ★ 사용자 승인 완료(2026-08-03).
+                              #    평가는 반드시 주/야 분해 (eval.breakdown 에 day_night 포함).
+
+# -----------------------------------------------------------------------------
+# 모델
+# -----------------------------------------------------------------------------
+model:
+  family: rtdetr              # ultralytics RTDETR 클래스
+  name: MDV6-rtdetr-c         # ⚠️ MegaDetector 공식 파인튜닝 가이드 표에 등재된
+                              #    RT-DETR 변종은 이것 하나뿐이다.
+                              #    "MDV6-apa-rtdetr-e"는 추론 로드 목록에만 있다.
+  weights: null               # null이면 ① weights_cache 의 .pt ② PytorchWildlife 자동 다운로드
+                              # ⚠️ PytorchWildlife/ultralytics API는 자주 바뀐다(규칙 8).
+                              #    실패하면 .pt 경로를 여기 직접 적는다.
+  freeze: 10                  # 백본 앞 10개 모듈 동결.
+                              # 근거 ① 학습 이미지 2,769장(fold_A)은 적다
+                              #      ② STATUS §10 catastrophic forgetting — 조류 전용 데이터로
+                              #         전체 미세조정하면 포유류를 억제하는 방향으로 드리프트할 수
+                              #         있는데, 지금은 그걸 **측정할 GT가 없다**. 동결이 완화책.
+                              # ⚠️ KB4 §10.2는 freeze:0 권장(MDv6 조류 실패 교정 목적).
+                              #    → freeze:0 을 ablation으로 반드시 돌려서 두 값의 차이를 정량화.
+                              # ⚠️ KB4 §10.5의 backbone_lr_mult=0.1 은 ultralytics에 없다. freeze가 대체재.
+  num_queries: 300            # RT-DETR 고정. 한 영상 최대 45개체 < 300 → 충분.
+                              # ⚠️ RT-DETR은 NMS가 없다 → KB4의 iou/max_det 500/Soft-NMS
+                              #    권장치는 이 모델에 적용되지 않는다(YOLO 계열용).
+
+# -----------------------------------------------------------------------------
+# 학습 (ultralytics 인자로 전달)
+# -----------------------------------------------------------------------------
+train:
+  imgsz: 960                  # ★ 이 config에서 영향이 가장 큰 값.
+                              # 근거(merged_coco 실측, 원본 1920×1080 확정):
+                              #   박스 √area 중앙값 67.3px, p10 38.3px, p25 48.9px
+                              #   imgsz  640 → 중앙값 22px, 박스의 73.7%가 32px 미만
+                              #   imgsz  960 → 중앙값 34px, 46.2%
+                              #   imgsz 1280 → 중앙값 45px, 23.6%
+                              # KB4는 1280 권장이나 Free T4에서 RT-DETR 1280은 batch 1~2에
+                              # epoch당 20분대 → 세션 안에 안 끝난다. 960이 현실적 타협.
+                              # ★ 모델·설정 비교 시 반드시 동일 imgsz (규칙 7). 32의 배수.
+  batch: 4                    # T4 16GB / RT-DETR-c / imgsz960 보수값.
+                              # 학습 전 scripts/probe_batch.py 로 실측 권장.
+  accumulate: 4               # effective batch = 4×4 = 16 (nbs로 전달)
+  epochs: 20                  # ★ 40 → 20 (2026-08-07 실측 반영).
+                              # train 4,548장에서 epoch당 약 10분 → 40 epoch = 7시간.
+                              # Colab Free 세션에 불가능하고, 무엇보다 **3 epoch에서 이미 수렴**했다
+                              # (mAP50: 3ep 0.755 / 5ep 0.761 / 7ep 0.768 — 이후 노이즈 수준).
+                              # 20 epoch = 3.5시간이고 close_mosaic 마지막 10 epoch도 유효하다.
+                              # ⚠️ Colab Free 세션은 그보다 짧게 끊길 수 있다.
+                              #    resume:auto + save_period:1 로 이어받도록 설계됨.
+  patience: 6                 # ★ 12 → 6 (2026-08-07). epochs 20에 patience 12는 사실상
+                              # 무제한이라 조기종료가 걸리지 않는다. 3 epoch 수렴 관측 반영.
+  optimizer: AdamW            # 트랜스포머(DETR)에 사실상 필수. SGD 금지.
+  lr0: 0.0001                 # 1e-4. 파인튜닝은 스크래치 대비 5~10배 낮게 (KB4 §10.2).
+                              # ⚠️ 영향력 1위. 튜닝은 여기부터. effective batch 16 기준값.
+  lrf: 0.05
+  cos_lr: true
+  warmup_epochs: 1            # ★ 3 → 1 (2026-08-07).
+                              # 사전학습 가중치가 이미 좋은 상태이므로 긴 warmup 은 그것을 흔들 뿐이다.
+  warmup_bias_lr: 0.0001      # ★ 신규 노출. ultralytics 기본값은 **0.1** 인데, 이는
+                              # 스크래치 학습용이고 lr0(1e-4)의 **1000배**다.
+                              # warmup 동안 bias 를 이 lr 로 때리면 사전학습 헤드가 사실상 파괴된다
+                              # (2026-08-07 실측: 941/941 전이에도 epoch1 mAP50 이 0.012).
+                              # exp-002 의 목적이 "헤드 보존"인데 warmup 이 그것을 무너뜨리고 있었다.
+                              # → lr0 과 같은 값으로 낮춘다.
+  warmup_momentum: 0.9        # 기본 0.8 → 0.9. 급격한 방향 전환 억제.
+  weight_decay: 0.05          # AdamW + 소량 데이터 → 상단값
+  amp: true                   # T4는 fp16 텐서코어 있음(bf16 없음).
+                              # ⚠️ RT-DETR+AMP에서 loss NaN 보고가 있다. 첫 3 epoch에서 NaN이면
+                              #    --set train.amp=false train.batch=2 로 재시작.
+  rect: false                 # ⚠️ KB4는 rect:true 권장이나 ultralytics RT-DETR은 정사각 입력 전제.
+                              #    mosaic과도 충돌. RT-DETR에서는 false 고정.
+  multi_scale: false          # T4 VRAM 여유 없음
+  ema: true
+  cache: false                # ⚠️ Drive FUSE에서 절대 켜지 말 것. scratch로 옮긴 뒤엔 'disk' 가능.
+  workers: 2                  # Colab CPU 2코어
+  save_period: 1              # ★ 매 epoch 체크포인트 → Drive 동기화 (세션 끊김 전제 설계)
+  resume: auto                # Drive에 last.pt 있으면 자동 이어받기
+  close_mosaic: 10
+  box: 7.5
+  cls: 0.5
+  dfl: 1.5                    # RT-DETR은 미사용이나 인자 호환 위해 유지
+
+# -----------------------------------------------------------------------------
+# 증강 — 기본값 그대로 두면 이 도메인에서는 손해 (KB4 §10.3)
+# -----------------------------------------------------------------------------
+augment:
+  # ★ 2026-08-05 전면 재조정. 근거는 관측된 두 가지 실패다.
+  #   (실패1) 박스가 커야 할 상황에서도 작게 그린다 → 포유류 머리/몸통 분할,
+  #           192+px recall 0.977 → 0.619
+  #   (실패2) 작은 수풀 덩어리를 전부 오탐 → 빈영상 제거율 0.000
+  #   둘 다 "작고 뭉친 것 = 동물" 이라는 **크기·형태 사전확률이 오리 쪽으로 밀린 것**이다.
+  #   증강이 그 편향을 증폭하고 있었다 → 축소 방향으로 재조정한다.
+
+  hsv_h: 0.015                # 유지. 종 색 단서 보존(하류 분류기)
+  hsv_s: 0.5                  # 0.6 → 0.5. 채도를 과하게 흔들면 water/vegetation 색 구분이
+                              # 무너져 수풀 오탐을 키운다. 주야 분기도 채도 기준이라 보수적으로.
+  hsv_v: 0.7                  # 유지. 주/야·역광·IR 플래시 편차가 극심
+  degrees: 3.0                # 유지. 카메라 고정
+  translate: 0.2              # 유지. 테두리 잘림 객체에 직결
+  scale: 0.5                  # ★ 0.7 → 0.5. **가장 중요한 변경.**
+                              # ultralytics scale 은 ±비율이라 0.7이면 0.3~1.7배가 된다.
+                              # 오리(작은 객체)를 0.3배까지 줄인 샘플이 대량 생성되어
+                              # 소형 사전확률을 증폭했다. 0.5(0.5~1.5)로 좁힌다.
+                              # 크기 다양성은 아래 zoom_in(확대 방향)으로 따로 공급한다.
+  shear: 0.0
+  perspective: 0.0
+  fliplr: 0.5
+  flipud: 0.0                 # ★ 0 고정. 중력 방향 불변
+  mosaic: 0.3                 # ★ 0.8 → 0.3. mosaic 은 4장을 한 장에 넣어 **객체를 절반 크기로
+                              # 만든다.** 소형 사전확률의 최대 공급원이었다.
+                              # 완전히 끄지 않는 이유: 경계 잘림 객체 생성 효과는 남기고 싶다.
+  mixup: 0.0                  # ★ 0.05 → 0. 두 장면을 반투명 합성하면 실재하지 않는
+                              # "희미한 덩어리"가 생긴다. 수풀 오탐과 같은 방향의 학습 신호다.
+  copy_paste: 0.0             # 유지 0. 조류만 복붙하면 조류 편향을 강화한다.
+                              # 포유류 GT 확보 후 켤 것.
+  erasing: 0.15               # ★ 0.3 → 0.15. 강한 지우기는 부분 객체를 정답으로 만들어
+                              # "몸통 일부만 박스" 경향을 부추긴다(관측된 머리/몸통 분할).
+  close_mosaic_note: "train.close_mosaic 은 10 유지 — 마지막 10 epoch 은 좌표 왜곡 없이 수렴"
+
+  # --- 커스텀 증강 (src/camtrap/data/aug_custom.py) ---------------------------
+  zoom_in:
+    enabled: true             # ★ 신규. 객체를 포함한 영역을 잘라 **확대**한다.
+    p: 0.25                   # 크기 사전확률을 큰 쪽으로 되돌리는 유일한 증강.
+    crop_frac: [0.4, 0.7]     # 원본의 40~70% 영역을 잘라 원래 크기로 확대 → 객체가 1.4~2.5배
+                              # 대형 객체(포유류) GT가 0편이라 실데이터로는 못 배운다.
+                              # 이 증강이 그 공백을 부분적으로 메운다.
+  night_sim:
+    enabled: true             # grayscale 3ch + 감마 저하 + 가우시안 노이즈 + IR 비네팅
+    p: 0.25                   # 야간 실데이터가 적어 시뮬레이션으로 보강
+    gamma: [1.6, 2.6]
+    noise_sigma: [3, 12]
+    vignette: 0.35
+  motion_blur:
+    enabled: true
+    p: 0.12                   # 0.15 → 0.12. 블러는 경계를 흐려 박스를 작게 만드는 쪽으로 작용한다
+    ksize: [3, 9]             # 상한 11 → 9
+  border_crop:
+    enabled: true
+    p: 0.15                   # 0.2 → 0.15. 잘린 객체 생성은 유지하되, 부분 객체 과다 학습을 줄인다
+    max_frac: 0.2             # 0.25 → 0.2
+  water_reflection:
+    enabled: false            # scene_type 태깅 보류 → water 프레임을 특정할 수 없다
+
+# -----------------------------------------------------------------------------
+# 검증 / 추론
+# -----------------------------------------------------------------------------
+val:
+  batch: 4
+  save_json: true
+  plots: true
+  conf: 0.001                 # ★ 지표 계산용. 여기서 올리면 recall이 잘린다.
+  max_det: 300
+
+infer:
+  conf: 0.45                  # ★ 0.10 → 0.45 (2026-08-08).
+                              # exp-002 는 영상별 최소 conf 가 0.4972 다. 0.10 은 아무것도
+                              # 거르지 못하는 지점이 됐다(빈영상 제거율 0.000).
+                              # 0.45 는 영상 recall 1.000 을 유지하는 최대 임계값 근처다.
+                              # ⚠️ 재학습할 때마다 eval_threshold.csv 로 다시 정해야 한다.
+                              # 오탐은 하류 분류기가 거르므로 낮게 잡는 편이 맞다(우선순위 1).
+  max_det: 300
+  clip_aggregation: any       # 프레임 하나라도 conf 이상이면 "동물 있음"
+  clip_min_frames: 1          # 2로 올리면 오탐↓ recall↓. ablation 대상.
+  early_stop_on_positive: false  # ★ 평가 중 false. "동물 없음" 결론은 전 구간을 본 뒤에만.
+  frames_source: gt_grid      # gt_grid | policy — 운영 추론은 policy(5fps head+1fps tail)
+  sahi:
+    enabled: false            # 로드맵 단계 3의 주제. 베이스라인에서는 끈다.
+    slice_size: 640           # ⚠️ 켜는 순간 다른 모델과 비교 조건이 달라진다(규칙 7).
+    overlap: 0.25
+    merge: NMM
+
+# -----------------------------------------------------------------------------
+# 평가 — 프레임 mAP만 보면 안 된다
+# -----------------------------------------------------------------------------
+eval:
+  primary_metric: box_recall  # ★ 1차 지표 = 박스(개체) 단위 recall. "한 마리도 놓치지 않기".
+                              # ⚠️ 영상 단위 recall은 47마리 떼에서 1마리만 잡아도 1.0이라
+                              #    포화된다(2026-08-03 fold_A에서 실제로 1.000이 나왔다).
+                              #    영상 단위는 '빈영상을 얼마나 거르는가'를 보는 용도로만 쓴다.
+  secondary: [box_precision, box_f1, mean_iou_tp, empty_filter_rate,
+              clip_recall, review_load, frame_mAP50, frame_mAP50_95]
+  breakdown: [size_bin, day_night, n_boxes_bin, site]
+  size_bins: [32, 64, 96, 192]  # GT √area(원본 1920×1080 픽셀) 구간.
+                              # 실측 분포: p10 38px / 중앙값 67px / p90 162px
+  conf_sweep: [0.02, 0.05, 0.10, 0.20, 0.30, 0.35, 0.40, 0.45, 0.50,
+               0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90]
+                              # ★ 2026-08-08 확장. exp-002 로 신뢰도 분포가 통째로 올라가
+                              # (영상별 최소 conf 0.24 → 0.50) 운영점이 0.4~0.7 대로 이동했다.
+                              # 그 구간을 촘촘히 봐야 임계값을 제대로 고를 수 있다.
+                              # ⚠️ 0.65/0.80/0.90 은 2026-08-05 추가.
+                              #    RT-DETR은 NMS가 없고 쿼리 300개를 전부 반환하므로
+                              #    저신뢰 구간 precision·F1 은 의미가 없다(conf 0.02에서 FP 100만).
+                              #    실제 운영 대역과 외부 모델(0.65 컷) 비교를 위해 필수.
+  animal_class_ids: [0]       # nc=3 중 animal 만 평가 대상. person/vehicle 검출은 별도 집계
+  iou_thr: 0.5                # ★ 위치까지 맞아야 탐지로 인정. 위치 정보가 중요하므로 필수.
+  target_recalls: [0.90, 0.95, 0.99, 1.0]      # 박스 단위 목표
+  target_video_recalls: [1.0, 0.99, 0.98, 0.95]
+                              # ★ 영상 단위 목표. recall 은 최적화 대상이 아니라 **제약조건**이므로
+                              # 각 목표를 만족하는 **가장 높은 conf**(= 빈영상을 가장 많이 거르는 점)를
+                              # eval_threshold.csv 가 찾아준다.
+
+  # 평가에서만 제외할 소스 (학습에는 그대로 쓴다)
+  # 정렬은 offset_check.py 로 확정한 뒤 진행하므로 기본은 비워 둔다.
+  # 특정 소스의 GT 품질을 의심할 때만 임시로 채운다. CLI: --exclude-sources boxes_csv
+  exclude_sources: []
+
+  # --- 추론 캐시 (Colab 세션 끊김 대비) ------------------------------------
+  # evaluate 는 테스트 프레임 + 빈영상 프레임을 두 모델로 추론한다.
+  # fold_A 기준 약 6,900장 × 2 = 13,800회, T4에서 20~30분. 중간에 끊기면 곤란하므로
+  # OUTPUT_ROOT/eval/<exp>/<fold>/_pred_cache/ 에 주기적으로 저장하고 재실행 시 이어간다.
+  # 캐시 키에 (가중치 파일 크기·수정시각, imgsz)가 들어가므로 재학습하면 자동 무효화된다.
+  cache:
+    flush_every: 500          # 이 장수마다 Drive에 저장. 작을수록 안전하지만 I/O가 잦다.
+    conf_floor: 0.005         # 이 값 미만 예측은 저장·집계하지 않는다.
+                              # RT-DETR은 쿼리 300개를 전부 반환해서 conf 0.001로 뽑으면
+                              # 캐시가 수백 MB로 불어난다.
+                              # ⚠️ conf_sweep 최솟값(0.02)보다 낮으므로 스윕 지표는 무영향.
+                              #    다만 conf<0.005 에서만 매칭되는 GT는 미탐으로 집계된다.
+                              #    그 신뢰도는 운영에서 못 쓰므로 미탐으로 보는 편이 정직하다.
+                              # 목표 박스 recall을 만족하는 최소 conf와 그때의
+                              # 빈영상 제거율·검토부담을 표로 낸다. 운영 임계값 결정 근거.
+
+  # --- ★ 진짜 음성(빈 영상) 투입 -------------------------------------------
+  # 2026-08-03 발견: fold_A test 58클립이 매니페스트상 **전부 조류 영상**이라
+  # precision·검토부담이 정의되지 않았다. 빈영상 필터링이 이 시스템의 경제적 가치인데
+  # 그것을 측정할 음성이 0개였다.
+  negatives:
+    enabled: true
+    sites: []                 # 비우면 **테스트 사이트만** 자동 사용(사이트 홀드아웃 유지).
+                              # ⚠️ 학습 사이트의 빈영상을 넣으면 홀드아웃이 깨진다.
+    max_videos: 0             # 0 = 전부. fold_A(test=평두메2) 기준 176편.
+                              # 먼저 빈영상 프레임을 전량 추출해 두면 fold 를 바꿔도 그대로 쓴다:
+                              #   extract_frames --mode manifest --is-animal 0   (984편)
+  union_with_pretrained: true # ★ 비협상. 파인튜닝 단독과 함께 "원본 MDv6 ∪ 파인튜닝"을 항상 낸다.
+                              #   STATUS §10 조건 ③(교체 금지, union/캐스케이드).
+  pretrained_for_union: MDV6-rtdetr-c
+  case_review:
+    enabled: true
+    dump_missed_clips: true   # 놓친 클립을 눈으로 본다. 희귀종은 통계가 아니라 사례.
+    max_dump: 200
+  known_gaps:                 # 리포트 상단에 자동 삽입되는 경고문 (2026-08-05 갱신)
+    - "골드셋 포유류 박스 0편 — 포유류 recall은 이 실험으로 측정 불가. 종별 표는 조류 한 줄뿐이다"
+    - "골드셋 조류 100% — '동물 탐지 베이스라인'이 아니라 '조류 베이스라인'"
+    - "boxes_csv 복구로 6개 사이트가 모두 들어왔으나 평두메1·3·4는 클립 14·5·5개뿐 — 통계 불가"
+    - "야간 비중이 낮다 — 야간 지표는 신뢰구간이 넓다"
+    - "val이 train과 같은 사이트에서 나온다 — 조기종료 기준이 낙관 편향"
+    - "GT↔신규추출 프레임 정렬은 파일명 규칙 추론에 기반 — offset_check 육안 확인 필수"
+    - "boxes_csv 는 검출기 출력을 사람이 검토·수정해 만들었을 가능성이 있다(외부모델 recall이
+       같은 크기 구간에서 0.98 대 0.05~0.11로 튄다). 외부 모델 비교의 GT로는 쓰지 말 것"
+
+# -----------------------------------------------------------------------------
+# 재현성 3종 ③ — config + git hash + 환경정보를 결과와 함께 저장
+# -----------------------------------------------------------------------------
+repro:
+  save_run_meta: true
+  fields: [config, git_hash, git_dirty, python, torch, cuda, gpu_name,
+           ultralytics_version, package_freeze, timestamp, dataset_hash]
+  dataset_hash_on: [coco_json, sources, split, fold, frame_index]
+
+# -----------------------------------------------------------------------------
+# Colab 운영
+# -----------------------------------------------------------------------------
+colab:
+  copy_frames_to_scratch: true  # ★ Drive FUSE에서 직접 학습 금지.
+                                #   소파일 랜덤 읽기가 epoch당 수십 분을 잡아먹는다.
+  sync_outputs_every_sec: 120
+  sync_targets: [weights/last.pt, weights/best.pt, results.csv, run_meta.json, args.yaml]

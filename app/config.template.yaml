@@ -1,0 +1,83 @@
+# ============================================================
+# 환경 설정 - 노트북/서버 전환 시 base_dir 한 줄만 바꾸면 됩니다
+#
+# [GPU 서버에서 처음 설정할 때 — 3가지만 바꾸면 됩니다]
+#   1. base_dir : sam3.pt / dinov3_model / 벡터DB(embdb) 가 있는 폴더
+#   2. paths    : 위 파일들의 실제 이름에 맞게 (아래 상대경로 기준)
+#   3. server.mock_pipeline : false  ← 실제 GPU 추론
+# 그 다음 `python run.py` → 브라우저 → [① 실행]에서 입력 폴더만 지정.
+# (이 파일을 두고 다른 설정을 쓰려면 환경변수 CAMTRAP_CONFIG=경로 로 지정)
+# ============================================================
+
+env_name: "CamTrap Review v5.0"
+
+# 모든 경로의 기준 폴더
+base_dir: "."
+
+paths:
+  # 아래는 base_dir 기준 상대경로 (절대경로를 써도 됩니다)
+  work_dir:       "work"          # DB, 프레임 이미지 저장 (자동 생성)
+  video_root:     "videos"        # 영상 원본 기본 폴더
+  models_dir:     "models"        # 추가 모델 버전 보관용
+  dino_model_dir: "dinov3_model"  # DINOv3 체크포인트 폴더
+  sam_checkpoint: "sam3.pt"       # SAM3 체크포인트
+
+  # 최초 실행 시 자동 등록할 벡터 DB 폴더
+  #   (dino_emb.npy / dino_label.npy / dino_meta.json 이 들어있는 폴더)
+  #   "." 은 base_dir 자체를 의미
+  initial_model_path: "."
+  initial_model_name: "wildlife-dinov3"
+  initial_model_version: "v5"
+
+server:
+  host: "127.0.0.1"
+  port: 8000
+  # true면 GPU 파이프라인을 돌리지 않고 가짜 결과 생성 (노트북 개발용)
+  mock_pipeline: true
+
+pipeline:
+  fps_sample: 1
+  mock_max_frames: 30      # 모의 모드에서 "전체" 선택 시 최대 프레임 수
+  sam_conf: 0.65
+  sam_imgsz:               # SAM3 입력 크기(비우면 ultralytics 기본값 — 지금 640 → 644). 예: 1036
+  det_pad: 0.08
+  det_nms_iou: 0.6
+  det_nms_ioa: 0.8
+  prob_pow: 1.5            # 우세종 가중: 분류확률 지수
+  area_pow: 0.5            # 우세종 가중: 면적비 지수
+  emb_batch: 32
+  knn_k: 10
+  # --- v5 휴리스틱 ---
+  hard_ioa: 0.9            # 하드 겹침 제거 (작은 박스 기준)
+  hard_iou: 0.7
+  track_iou: 0.5           # 시계열 스무딩: 같은 자리로 볼 IoU
+  track_win: 2             # 앞뒤 몇 프레임의 표를 합칠지
+  refl_xovl: 0.5           # 수면 비침 기하 판정 (X 겹침 비율)
+  refl_vgap: 0.5           #  ˝ 수직 간격 허용치
+  refl_vovl: 0.5           #  ˝ 수직 겹침 허용치
+  refl_ar_lo: 0.4          #  ˝ 면적비 하한
+  refl_ar_hi: 2.5          #  ˝ 면적비 상한
+  refl_min: 0.10           #  ˝ 비침 확률 최소값
+
+# S7: 판독을 GPU 서버에 맡길 때(GPU 없는 PC · 배포본). 없으면 이 PC 에서 판독(local)
+# inference:
+#   backend: remote                  # local | remote
+#   url: "https://gpu.example.com"   # GPU 서버 공개 주소(설치 때 results\client_config.txt)
+#   api_key: "…"                     # 고객 PC 키(client). 관리자 키는 넣지 말 것
+#   timeout_sec: 60
+#   batch_frames: 16                 # 한 번에 보내는 프레임 수
+#   jpeg_quality: 95
+
+# C1 · C2: 역할 — local(기본, 한 PC 앱) · server(웹 · DB · 보관소 · 판독 — GPU 서버가 켬) · agent(올리기 도구)
+# mode: agent
+# agent:                             # 올리기 도구: 로그인 · 카메라 목록 · 판독 · 검수는 서버
+#   server_url: "http://<GPU-서버-주소>:<포트>"
+#   jpeg_quality: 95                 # 보내는 프레임 화질(서버 보관소에 그대로)
+#   chunk_frames: 16                 # 한 번에 보내는 프레임 수
+#   pc_name: ""                      # 비우면 컴퓨터 이름
+
+policy:
+  # S3: 업로드 입력 폴더를 [설정 → 시스템]의 영상 폴더 안으로 제한 (기본 false — 2026-09-22 결정)
+  upload_restrict_roots: false
+  new_class_threshold: 300   # 승인 크롭이 이만큼 쌓이면 신규 클래스 후보 알림
+  replace_new_per_old: 2     # 신규 N개당 과거 1개 제거

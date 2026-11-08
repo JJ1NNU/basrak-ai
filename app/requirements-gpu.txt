@@ -1,0 +1,12 @@
+# GPU 추론 확장 — [① 실행] 으로 새 영상을 분석할 때만 필요합니다.
+# 검토·보고서만 쓸 사람은 설치하지 않아도 됩니다.
+#
+# torch 는 CUDA 버전에 맞춰 받아야 합니다. GPU_설치.bat 이 알아서 골라줍니다.
+# 수동 설치라면: https://pytorch.org/get-started/locally/
+numpy
+pillow
+opencv-python-headless
+transformers
+ultralytics
+# SAM3 텍스트 프롬프트(animal/bird)용 CLIP — pip 저장소에 없어 git 에서 받습니다
+# pip install git+https://github.com/ultralytics/CLIP.git

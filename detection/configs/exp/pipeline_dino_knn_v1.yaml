@@ -1,0 +1,233 @@
+# =============================================================================
+# CNNimals STEP3 — 검출→분류 파이프라인 config (1순위: DINO 임베딩 + 벡터DB kNN)
+# 대상 환경: Google Colab Free T4  |  단일 진실 공급원(하드코딩 0)
+#
+# 이 파일은 STEP2(검출)를 그대로 얹는다. 검출 가중치는 exp-002 best.pt 를 --weights 로 준다.
+# 분류기는 classifier.type 한 줄로 갈아끼운다: dino_knn | timm_finetune | external_csv
+#
+# 실행:
+#   python -m camtrap.pipeline.run  --config <이 파일> --weights <exp002 best.pt> --set run.fold=fold_A
+#   python -m camtrap.eval.eval_species --config <이 파일> --set run.fold=fold_A
+# =============================================================================
+
+run:
+  name: pipeline_dino_knn_v1   # ★ 실험 바꿀 때마다 새 이름(출력 폴더가 갈린다)
+  fold: fold_A                 # data.split.folds 중 하나. 분류도 검출과 같은 분할(누수 방지)
+  seed: 42
+  deterministic: true
+  tags: [step3, dino_knn, pipeline]
+
+# -----------------------------------------------------------------------------
+# 경로 — 하드코딩 금지(환경변수). 노트북 1번 셀에서 설정한다.
+# -----------------------------------------------------------------------------
+paths:
+  data_root:   ${env:DATA_ROOT}     # 예: /content/drive/MyDrive/camtrap/data
+  output_root: ${env:OUTPUT_ROOT}   # 예: /content/drive/MyDrive/camtrap/outputs
+  scratch:     ${env:SCRATCH}       # 예: /content/work
+  manifest_csv: gold/labels_all_모름제외.csv   # 1,931편 매니페스트(사이트·범주·rel_path)
+  video_index:  gold/video_index.csv # gt_grid 추출 대상 목록(extract_frames --mode gt_grid)
+  videos_dir:   ${env:VIDEOS_ROOT}   # 원본 영상 루트(extract_frames 가 프레임을 뽑을 소스)
+  frames_dir:   frames_gtgrid/       # gt_grid(1fps 전구간) 프레임. 평가/GT정렬용.
+  frames_policy_dir: frames_policy/  # ★ policy(0~3s 5fps+1fps) 프레임. 운영 추론용.
+  # ⚠️ 운영 추론은 policy, GT 정렬 평가는 gt_grid. pipeline.frames_source 로 선택.
+
+# -----------------------------------------------------------------------------
+# 데이터 — 분할은 검출과 동일(사이트 홀드아웃). run.py 가 fold 의 test 사이트 클립만 처리.
+# -----------------------------------------------------------------------------
+data:
+  # 프레임 추출 규약 (extract_frames 가 읽는다). STEP2 규약과 동일하게 유지.
+  sampling:
+    grid_fps: 1.0            # gt_grid(1fps 전구간)
+    head_seconds: 3.0        # ★ 운영 policy: 0~3초 구간
+    head_fps: 5.0            #   그 구간을 5fps 로
+    tail_fps: 1.0            #   3초 이후 끝까지 1fps
+    full_coverage: true      # 전 구간 커버(첫 등장 꼬리 최대 27초). "초반만" 금지.
+  split:
+    folds:
+      fold_A: {test: [평두메2]}
+      fold_B: {test: [평두메5]}
+      fold_C: {test: [평두메1, 평두메3, 평두메4, 평두메6]}
+      # fold_C 는 빈영상 603편+포유류를 재는 유일한 폴드(HANDOFF §4). 빈영상 제거율 측정에 중요.
+
+# -----------------------------------------------------------------------------
+# 검출 모델 — STEP2 자산 재사용. run.py 가 evaluate.predict_all 로 추론(캐시 공유).
+# -----------------------------------------------------------------------------
+model:
+  family: rtdetr             # ultralytics RTDETR. YOLO 계열이면 yolo.
+train:
+  imgsz: 960                 # ★ STEP2 와 반드시 동일. 크롭 좌표계·검출 재현에 직결.
+val:
+  max_det: 300
+
+# -----------------------------------------------------------------------------
+# 파이프라인 — 검출 임계값을 분류와 분리(HANDOFF §3-2)
+# -----------------------------------------------------------------------------
+pipeline:
+  det_conf: 0.10             # ★ 크롭 추출용 검출 임계값. 운영점(0.45)보다 낮게.
+                             # 근거: 놓치지 않기(우선순위1). 오탐은 분류기가 배경으로 거른다.
+                             # 권장 0.05~0.20. 도메인 주의: 너무 낮으면 크롭 수가 폭증해
+                             # 처리량(우선순위3)을 깎는다. ablation 대상.
+  det_batch: 8               # T4 검출 배치. probe_batch.py 로 실측 권장.
+  force: false               # true 면 클립 캐시를 무시하고 재계산.
+                             # 실행 시 오버라이드: --set pipeline.force=true
+  frames_source: policy      # ★ 추론 프레임 소스.
+                             #   policy  = 0~3초 5fps + 이후 1fps (운영 추론. frames_policy_dir)
+                             #   gt_grid = 1fps 전구간 (GT 정렬 평가용. frames_dir)
+                             #   ⚠️ policy 를 쓰려면 먼저 extract_frames --mode policy 로 추출.
+                             #      sampling(head 3s/5fps, tail 1fps)은 STEP2 config 규약과 동일.
+
+  # --- 주야 판정 → 야간전용 클래스 억제 ---------------------------------------
+  # 프레임 채도 평균(sat_mean)으로 주/야를 나눈다(프로젝트 확정: sat_mean<15 → Night).
+  # 주간 프레임에서 야간전용 클래스(night_duck)가 나오면 remap 한다.
+  #   타깃이 background 계열이면 **배경 처리**(is_background=True, 종투표 제외, 빈영상 판정 포함).
+  #   → 사용자 요청: "주간에 야간오리가 나오면 배경처리". (duck 으로 두고 싶으면 값만 바꾸면 됨)
+  day_night:
+    sat_mean_threshold: 15   # < 15 → Night. 프로젝트 확정값.
+    night_only_remap:        # 주간일 때 {야간전용 라벨: 타깃}. 타깃=background → 배경 처리.
+      night_duck: background
+
+# -----------------------------------------------------------------------------
+# 크롭 규약 — ★ 벡터DB 를 만든 규약과 반드시 일치시킬 것(HANDOFF §5-5)
+# -----------------------------------------------------------------------------
+crops:
+  pad_frac: 0.06             # 박스 바깥 확장 비율. 외부모델은 det_pad 0.08+크롭 0.06 사용.
+                             # 권장 0.04~0.10. 벡터DB 규약 확인 전 임시값.
+  square: true               # 정사각화 후 리사이즈(DINO 정사각 입력). false 금지 권장.
+  min_box_px: 8              # 짧은 변 이 미만 박스는 버림. <32px recall 낮음(주의).
+  resize: 224                # DINOv2 ViT-S/B 표준. ★ 벡터DB 해상도와 일치해야 함.
+  interp: area               # 축소 보간
+  to_rgb: false              # 분류기 내부에서 BGR→RGB 처리하므로 false
+
+# -----------------------------------------------------------------------------
+# 분류기 — type 한 줄로 교체. 아래는 각 구현체 설정.
+# -----------------------------------------------------------------------------
+classifier:
+  type: dino_knn             # dino_knn | timm_finetune | external_csv
+
+  # --- ★ 1순위: DINOv3 임베딩 + 벡터DB kNN (실제 파일 포맷 반영) ---------------
+  # 파일 3종(확인됨): dino_emb.npy(39439×1024) + dino_label.npy(int) + dino_meta.json(classes/model)
+  dino:
+    vector_db:  ${env:DATA_ROOT}/vectordb/dino_emb.npy    # ★ 임베딩 (N,1024) float32
+    labels_path: ${env:DATA_ROOT}/vectordb/dino_label.npy # ★ 정수 라벨 (N,)
+    meta_path:   ${env:DATA_ROOT}/vectordb/dino_meta.json # ★ classes(정수→이름) + model
+                             # meta.json 의 paths(3만8천개)는 런타임 불필요, 누수점검용
+    model: facebook/dinov3-vitl16-pretrain-lvd1689m  # ★ 벡터DB 제작 모델과 동일(meta.model 로 검증됨)
+    source: hf               # hf(transformers) | torch_hub(dinov2) | timm
+    pooling: cls             # cls | pooler | mean. ★ 벡터DB 제작 풀링과 일치해야 함(§확인필요)
+    weights: null
+    device: auto             # auto|cuda|cpu. ViT-L 는 T4 에서 CLS 임베딩만이라 추론 가벼움
+    embed_batch: 32          # 임베딩 배치. ViT-L/16 이라 T4 에서 16~32 권장.
+  knn:
+    k: 10                    # 이웃 수. 외부모델 knn_k 10. 권장 5~20.
+                             # 도메인 주의: 희귀종 벡터가 적으면(예: bear/woodpecker 300~500)
+                             #   큰 k 가 흔한 종(heron_egret 6558)으로 표를 뺏길 수 있다.
+    weighted_vote: true      # 유사도 가중 투표(true) vs 단순 다수결(false)
+    background_labels: [background, heron_reflection]  # ★ 벡터DB 실제 배경 계열 클래스.
+                             #   background(0)=순수 배경 오탐. heron_reflection(19)=수면 비침 오탐.
+                             #   둘 다 '동물 아님'이므로 빈영상 판정에 포함한다.
+                             #   ⚠️ night_duck(20)은 진짜 동물(야간 오리)이라 배경 아님 → 조류로 매핑.
+    sim_threshold: 0.0       # open-set: 최근접 코사인 유사도 이 미만이면 거절. 0=끔.
+                             #   배경 클래스가 DB 에 있으므로 1순위는 background. 이건 보조 안전망.
+                             #   미학습 종 거절용으로 켜려면 배경/동물 크롭으로 보정(권장 0.3~0.5).
+    margin_threshold: 0.0    # top1-top2 득표차 이 미만이면 거절. 애매한 크롭용. 0=끔.
+    open_set_label: unknown  # 거절 라벨: unknown(동물이나 미학습) | background(오탐)
+
+  # --- 2순위(선택): timm 파인튜닝 분류기 -------------------------------------
+  timm:
+    model: convnext_tiny
+    weights: null            # 파인튜닝 .pt (필수)
+    classes: []              # 학습 클래스 순서(정확히 일치)
+    resize: 224
+    batch: 32
+    device: auto
+    prob_threshold: 0.0      # softmax 최대확률 이 미만이면 거절
+    open_set_label: unknown
+
+  # --- 외부 파이프라인 결과 채점 ----------------------------------------------
+  external:
+    csv: null                # 영상단위 예측 CSV(파일명/종/신뢰도/개체수/상태)
+    columns: {file: 파일명, species: 종, conf: 신뢰도, count: 개체수, status: 상태}
+
+# -----------------------------------------------------------------------------
+# 집계 — 프레임별 예측 → 클립 1종. **투표 규칙 노출**(HANDOFF §3-2). 강제 아님, ablation.
+# -----------------------------------------------------------------------------
+aggregate:
+  prob_exp: 1.5              # 우세종 = Σ(검출conf × 분류prob^prob_exp × 면적비^area_exp).
+  area_exp: 0.5              # 외부모델 v5 규약(1.5/0.5)을 출발점으로. 값은 실험으로 조정.
+  use_det_conf: true
+  exclude_background_from_species: true  # 배경 크롭은 종 투표에서 제외
+  min_animal_boxes: 1        # 동물 박스가 이 미만이면 빈영상 판정. 올리면 오탐↓ 놓침↑.
+  empty_rule: no_animal_boxes  # no_animal_boxes | bg_majority
+  bg_majority_ratio: 0.5     # empty_rule=bg_majority 일 때 배경 크롭 비율 기준
+  count_method: none         # ★ 개체수 산정. none 권장(박스 수 ≠ 개체수 — 트래킹 별도 과제).
+                             # max_frame_boxes 는 참고용, 부정확(가려짐·중복)으로 표시됨.
+  default_status: ""         # 표준야장 '상태' 기본값. 자동추론 불가 → 비움.
+
+# -----------------------------------------------------------------------------
+# 라벨 매핑 — 네이티브 라벨 → 매니페스트 4범주(선택적 자동채점 보조). 사용자 결정 반영.
+# -----------------------------------------------------------------------------
+label_map:
+  enabled: true              # 끄면 네이티브 라벨 그대로(사람이 전부 판정)
+  # ★ 벡터DB 21개 네이티브 클래스 → 매니페스트 4범주 (정확 일치 매핑)
+  rules:
+    # 조류
+    dove: 조류
+    duck: 조류
+    night_duck: 조류         # 야간 오리 — 진짜 동물(배경 아님)
+    heron_egret: 조류
+    pheasant: 조류
+    raptor: 조류
+    small_songbird: 조류
+    woodpecker: 조류
+    # 고라니·노루
+    gorani: 고라니_노루
+    roedeer: 고라니_노루
+    # 멧돼지
+    wildboar: 멧돼지
+    # 중형포유류 (매니페스트 정의: 담비·족제비·삵·너구리 + 오소리)
+    marten: 중형포유류       # 담비
+    weasel: 중형포유류       # 족제비
+    leopardcat: 중형포유류   # 삵
+    raccoondog: 중형포유류   # 너구리
+    badger: 중형포유류       # 오소리
+    # 배경(동물 없음)
+    background: 동물 없음
+    heron_reflection: 동물 없음  # 수면 비침 오탐
+    # ⚠️ 미매핑(매니페스트 4범주에 없음 — 예측되면 [미매핑]으로 표시, 사람이 판정):
+    #    bear(곰) / hare(토끼) / squirrel(다람쥐).
+    #    평두메 매니페스트에 없는 종이라 자동채점 대상에서 뺀다. 필요시 여기 추가.
+  keywords: null             # rules 로 다 덮으므로 기본 키워드는 보조. dict 로 덮어쓰기 가능.
+  categories: [조류, 고라니_노루, 중형포유류, 멧돼지, 동물 없음, unknown]
+
+# -----------------------------------------------------------------------------
+# 종 분류 평가(영상단위) + HTML
+# -----------------------------------------------------------------------------
+eval:
+  animal_class_ids: [0]      # nc=3 중 animal 만 크롭(person/vehicle 헤드 오탐 제외)
+  cache: {flush_every: 500}  # 검출 캐시 저장 주기(evaluate 와 공유)
+eval_species:
+  # ⚠️ 프레임 2만장을 base64 로 다 임베드하면 HTML 이 수 GB → 브라우저가 튕긴다.
+  #    표시량을 줄이거나(아래) 외부파일+지연로딩(html_embed_images:false)을 쓴다.
+  html_max_clips: 200            # HTML 에 실을 최대 클립(틀린 것부터).
+  html_max_frames_per_clip: 6    # ★ 클립당 표시 프레임 수. 0=전부(2만장이면 튕김).
+                                 #   6 = 정보량 많은(박스많고 conf높은) 프레임 6장만.
+                                 #   특정 클립 전수검수는 --wrong-only 로 줄인 뒤 이 값을 올린다.
+  html_embed_images: true        # ★ true = 이미지를 HTML 안에 base64 로 임베드(단일 파일).
+                                 #   → report.html 하나만 다운로드해 로컬에서 열면 됨(폴더 불필요).
+                                 #   ⚠️ 단일 파일이라 이미지가 많으면 커진다 → wrong_only + 위 프레임
+                                 #      수 제한(6)과 함께 쓸 것. 전수(모든 클립·프레임) 검수는 아래 false.
+                                 #   false = 이미지를 report_assets/ 폴더에 저장 + 지연로딩(loading=lazy).
+                                 #      HTML 이 작아 2만장도 안 튕기나, 열 때 report.html 과 report_assets/ 가
+                                 #      같은 폴더에 있어야 한다(다운로드 시 폴더째, 또는 Drive 데스크톱).
+                                 #   ※ 어느 쪽이든 Google Drive '웹'에서는 HTML 이 렌더링 안 된다(소스만
+                                 #      보임). 반드시 로컬에서 열 것(다운로드 후 더블클릭 / Drive 데스크톱).
+  html_img_width: 1100           # 프레임 이미지 가로 픽셀. 700~1400. 클수록 선명하나 파일↑.
+  html_jpeg_quality: 92          # JPEG 화질(1~100). 파일이 크면 82~88 로.
+  wrong_only: false              # true 면 틀린 클립(영상단위 GT≠예측)만 표시. --wrong-only 로도 가능.
+
+# -----------------------------------------------------------------------------
+# 재현성 3종 ③
+# -----------------------------------------------------------------------------
+repro:
+  save_run_meta: true
+  dataset_hash_on: [manifest_csv, split, classifier]

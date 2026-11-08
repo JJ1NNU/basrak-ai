@@ -1,0 +1,29 @@
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+.DS_Store
+.venv/
+*.egg-info/
+
+# 모델 가중치 (용량이 크다)
+*.pt
+*.pth
+
+# 벡터DB — Drive 의 DATA_ROOT/vectordb 에 두고 커밋 금지 (dino_emb.npy 161MB 등)
+dino_emb.npy
+dino_label.npy
+dino_meta.json
+/vectordb/
+*.npb
+*.npy
+*.zip
+
+# ⚠️ 반드시 앞에 '/' 를 붙여 저장소 루트로 고정할 것.
+#    'data/' 라고만 쓰면 src/camtrap/data/ 까지 무시되어 코드가 커밋되지 않는다.
+/data/
+/outputs/
+/runs/
+/work/
+/frames/
+/packs/

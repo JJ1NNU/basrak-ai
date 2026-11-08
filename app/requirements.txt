@@ -1,0 +1,17 @@
+# 공통 (웹 앱)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.0
+PyYAML>=6.0
+python-multipart>=0.0.9
+
+# 실제 파이프라인 (GPU 서버)
+#  - torch 는 GPU면 CUDA 빌드 권장: https://pytorch.org/get-started/locally/
+#  - SAM3 텍스트 프롬프트용 CLIP 추가 설치:
+#    pip install git+https://github.com/ultralytics/CLIP.git
+numpy
+pillow
+opencv-python-headless
+torch
+ultralytics
+transformers

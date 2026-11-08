@@ -1,0 +1,542 @@
+/* ============================================================
+   검토 화면 v2 — 팀 목업(CNNimals v2.0.0) 디자인을 실데이터에 이식.
+   기존 앱은 어두운 화면이지만 이 화면만 목업의 밝은 산업용 톤을 쓴다.
+   전용 접두사 rv2- 를 붙여 기존 스타일과 섞이지 않게 한다.
+   ------------------------------------------------------------
+   목업에서 뺀 것: 좌표 마스킹 / 사람 자동 블러 (요청)
+   ============================================================ */
+.rv2{
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  background:var(--paper); color:var(--ink); font-size:13px; overflow:hidden;
+}
+.rv2 .m{font-family:var(--mono); font-variant-numeric:tabular-nums; letter-spacing:-.01em}
+.rv2 button,.rv2 select,.rv2 input,.rv2 textarea{font-family:inherit;font-size:inherit;color:inherit}
+.rv2 :focus-visible{outline:2px solid var(--link); outline-offset:1px}
+
+/* ---------- 툴바 ---------- */
+.rv2-toolbar{display:flex;align-items:center;gap:6px;background:var(--card);
+  border-bottom:1px solid var(--silver);padding:6px 10px;flex:none;flex-wrap:wrap}
+.rv2 .tool{display:inline-flex;align-items:center;gap:6px;background:var(--card);
+  border:1px solid var(--silver);border-radius:var(--r);padding:5px 10px;font-size:12px;
+  cursor:pointer;white-space:nowrap}
+.rv2 .tool:hover{background:var(--mist)}
+.rv2 .tool:disabled{color:var(--silver);cursor:not-allowed;background:var(--card)}
+.rv2 .tool.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.rv2 .tool-sep{width:1px;height:22px;background:var(--line);margin:0 3px}
+.rv2 .tool-right{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rv2 .switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;user-select:none}
+.rv2 .switch input{position:absolute;opacity:0;width:0;height:0}
+.rv2 .track{width:30px;height:16px;border:1px solid var(--silver);border-radius:var(--r);
+  background:var(--card);position:relative;transition:.15s}
+.rv2 .track::after{content:"";position:absolute;top:1px;left:1px;width:12px;height:12px;
+  border-radius:50%;background:var(--silver);transition:.15s}
+.rv2 .switch input:checked + .track{background:var(--ink);border-color:var(--ink)}
+.rv2 .switch input:checked + .track::after{left:15px;background:var(--card)}
+.rv2 .eyebrow{font-size:10px;letter-spacing:.12em;color:var(--sub);text-transform:uppercase}
+
+/* ---------- 작업 영역 ---------- */
+/* 좌측 영상 레일 · 가운데 뷰어 · 우측 검토 패널 */
+.rv2-work{flex:1 1 auto;display:grid;grid-template-columns:236px minmax(0,1fr) 372px;
+  gap:8px;padding:8px;min-height:0}
+.rv2 .panel{background:var(--card);border:1px solid var(--silver);border-radius:var(--r);
+  display:flex;flex-direction:column;min-height:0;min-width:0}
+.rv2 .phead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);flex:none}
+.rv2 .phead h2{margin:0;font-size:12px;font-weight:700;letter-spacing:-.2px}
+.rv2 .phead .sub{font-size:11px;color:var(--sub)}
+.rv2 .phead .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.rv2 .badge{border:1px solid var(--silver);color:var(--sub);font-size:10px;padding:2px 6px;
+  border-radius:2px;letter-spacing:.04em;white-space:nowrap}
+
+/* 뷰어 */
+.rv2 .stage{flex:1 1 auto;min-height:0;background:var(--body);display:flex;
+  align-items:center;justify-content:center;padding:8px;overflow:hidden;position:relative}
+.rv2 .stage svg{width:100%;height:100%;display:block;background:#000;touch-action:none}
+.rv2 .stagehud{position:absolute;top:12px;left:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:74%}
+.rv2 .fl{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;
+  padding:2px 7px;border-radius:2px;color:#fff;background:var(--sub)}
+.rv2 .fl.s3{background:var(--danger)} .rv2 .fl.s2{background:var(--warn)} .rv2 .fl.s1{background:var(--sub)}
+.rv2 .zoomctl{position:absolute;bottom:12px;right:12px;display:flex;gap:4px}
+.rv2 .zbtn{width:26px;height:26px;background:rgba(21,24,26,.82);color:#fff;border:1px solid #565C60;
+  border-radius:3px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
+.rv2 .zbtn:hover{background:#2A2F32}
+
+/* 트랜스포트 */
+.rv2 .transport{flex:none;border-top:1px solid var(--line);padding:8px 10px;
+  display:flex;flex-direction:column;gap:7px}
+.rv2 .tline{display:flex;align-items:center;gap:8px}
+.rv2 .tbtn{width:30px;height:26px;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--card);border:1px solid var(--silver);border-radius:var(--r);cursor:pointer}
+.rv2 .tbtn:hover{background:var(--mist)}
+.rv2 .tbtn.play{width:38px;background:var(--ink);border-color:var(--ink)}
+.rv2 .tbtn.play svg{fill:var(--card)}
+.rv2 .tbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.rv2 .tbtn:disabled{opacity:.4;cursor:not-allowed}
+.rv2 .strip{position:relative;flex:1 1 auto;height:46px;border:1px solid var(--line);
+  border-radius:2px;background:var(--mist);cursor:pointer;padding:2px}
+.rv2 .strip-ticks{position:absolute;inset:2px;display:flex;gap:1px;align-items:flex-end}
+/* 한 칸 = 한 프레임. 막대 높이가 그 프레임의 검출 수다. */
+.rv2 .tick{position:relative;flex:1;min-width:4px;height:100%;padding:0;border:0;
+  background:transparent;cursor:pointer;display:flex;flex-direction:column;
+  justify-content:flex-end;align-items:stretch;border-radius:2px}
+.rv2 .tick:hover{background:var(--line)}
+.rv2 .tick .bar{display:block;width:100%;background:var(--body);border-radius:2px 2px 0 0;
+  min-height:0;transition:height .1s}
+.rv2 .tick.none .bar{height:3px!important;background:var(--silver);opacity:.6}
+.rv2 .tick.f2 .bar{background:var(--warn)}
+.rv2 .tick.f3 .bar{background:var(--danger)}
+.rv2 .tick .lbl{position:absolute;top:1px;left:0;right:0;text-align:center;font-size:8.5px;
+  color:var(--sub);pointer-events:none;font-family:var(--mono)}
+.rv2 .tick .fdot{position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);
+  width:4px;height:4px;border-radius:50%;background:var(--warn)}
+.rv2 .tick.cur{background:var(--ink)}
+.rv2 .tick.cur .bar{background:var(--card)}
+.rv2 .tick.cur .lbl{color:var(--card)}
+.rv2 .playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--link);
+  pointer-events:none;transition:left .06s linear;opacity:.9;border-radius:1px}
+.rv2 .playhead::before{content:"";position:absolute;top:-3px;left:-3px;border:4px solid transparent;
+  border-top-color:var(--link)}
+.rv2 .strip-legend{display:flex;gap:12px;font-size:10px;color:var(--sub);align-items:center;flex-wrap:wrap}
+.rv2 .lg{display:inline-flex;align-items:center;gap:4px}
+.rv2 .lg i{width:12px;height:6px;display:block;background:var(--body)}
+.rv2 .lg i.none{background:var(--silver)}
+.rv2 .lg i.f2{background:var(--warn)} .rv2 .lg i.f3{background:var(--danger)}
+
+/* ---------- 검토 패널 ---------- */
+.rv2 .review-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+.rv2 .sect{border-bottom:1px solid var(--line);padding:9px 10px}
+.rv2 .sect h3{margin:0 0 7px;font-size:11px;letter-spacing:.1em;color:var(--sub);
+  text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:6px}
+.rv2 .sect h3 .cnt{color:var(--ink)}
+.rv2 .flagsect{background:#FBF6F2}
+.rv2 .flaglist{display:flex;flex-direction:column;gap:5px}
+.rv2 .flagrow{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;
+  border:1px solid var(--line);border-left-width:3px;border-radius:var(--r);padding:6px 8px;
+  background:var(--card);cursor:pointer;text-align:left;width:100%;font:inherit}
+.rv2 .flagrow:hover{background:var(--mist)}
+.rv2 .flagrow.s3{border-left-color:var(--danger)}
+.rv2 .flagrow.s2{border-left-color:var(--warn)}
+.rv2 .flagrow.s1{border-left-color:var(--sub)}
+.rv2 .flagrow .fname{font-size:11.5px;font-weight:700}
+.rv2 .flagrow .fdesc{font-size:10.5px;color:var(--sub);line-height:1.35}
+.rv2 .flagrow .fgo{font-size:10px;color:var(--sub);white-space:nowrap}
+.rv2 .sevdot{width:9px;height:9px;border-radius:50%;flex:none}
+.rv2 .sevdot.s3{background:var(--danger)} .rv2 .sevdot.s2{background:var(--warn)}
+.rv2 .sevdot.s1{background:var(--sub)}
+.rv2 .noflags{font-size:11.5px;color:var(--ok);display:flex;align-items:center;gap:6px;padding:2px}
+.rv2 .protbanner{border:1px solid var(--danger);background:#FBEDEA;border-radius:var(--r);
+  padding:8px 10px;font-size:11.5px;color:#7A1710;display:flex;gap:8px;align-items:flex-start}
+
+.rv2 .detlist{display:flex;flex-direction:column;gap:5px}
+.rv2 .det-item{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;
+  border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;background:var(--card);
+  cursor:pointer;text-align:left;width:100%;font:inherit}
+.rv2 .det-item:hover{background:var(--mist)}
+.rv2 .det-item[aria-selected="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.rv2 .det-no{width:22px;height:22px;border:1px solid var(--ink);border-radius:2px;
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.rv2 .det-item[aria-selected="true"] .det-no{background:var(--ink);color:var(--card)}
+.rv2 .det-name{font-size:12px;font-weight:700;line-height:1.25}
+.rv2 .det-meta{font-size:10.5px;color:var(--sub)}
+.rv2 .minibadge{font-size:9px;font-weight:700;color:#fff;background:var(--warn);
+  border-radius:2px;padding:1px 4px;margin-left:3px}
+.rv2 .minibadge.s3{background:var(--danger)}
+.rv2 .conf{display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:62px}
+.rv2 .conf b{font-size:12px}
+.rv2 .bar{width:58px;height:4px;background:var(--mist);border:1px solid var(--line)}
+.rv2 .bar i{display:block;height:100%;background:var(--ink)}
+.rv2 .det-item.off{background:var(--paper);color:var(--sub)}
+.rv2 .det-item.off .det-name{font-weight:400}
+.rv2 .det-item.off .det-no{border-color:var(--silver);color:var(--silver)}
+.rv2 .det-item.off .bar i{background:var(--silver)}
+.rv2 .now-dot{display:inline-block;width:5px;height:5px;background:var(--ink);
+  border-radius:50%;margin-right:4px;vertical-align:1px}
+
+/* 시간 일관성 */
+.rv2 .tcwrap{border:1px solid var(--line);border-radius:var(--r);padding:8px;background:var(--card)}
+.rv2 .tcrow{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.rv2 .tcrow .lab{width:52px;font-size:10px;color:var(--sub)}
+.rv2 .tccells{display:flex;gap:2px;flex:1}
+.rv2 .tccell{flex:1;height:16px;border-radius:1px;background:var(--mist);display:flex;
+  align-items:center;justify-content:center;font-size:8px;color:#fff;font-family:var(--mono);
+  cursor:pointer;position:relative;overflow:hidden}
+.rv2 .tccell.cur{outline:2px solid var(--ink);outline-offset:-1px;z-index:1}
+.rv2 .spark{display:flex;gap:2px;flex:1;align-items:flex-end;height:22px}
+.rv2 .spb{flex:1;background:var(--body);min-height:2px}
+.rv2 .spb.jump{background:var(--warn)}
+.rv2 .tchint{font-size:10px;color:var(--sub);margin-top:2px;line-height:1.4}
+
+.rv2 .emptybox{border:1px dashed var(--silver);border-radius:var(--r);padding:14px;
+  text-align:center;background:var(--paper)}
+.rv2 .emptybox b{display:block;font-size:13px;margin:8px 0 5px}
+.rv2 .emptybox p{margin:0 0 12px;font-size:11.5px;color:var(--sub);line-height:1.55}
+.rv2 .emptybox .facts{text-align:left;border-top:1px solid var(--line);padding-top:9px;margin-top:2px}
+.rv2 .guardline{display:flex;align-items:center;gap:7px;font-size:11px;background:var(--card);
+  border:1px solid var(--silver);border-radius:var(--r);padding:7px 9px;margin-bottom:8px}
+.rv2 .chk{width:14px;height:14px;border:1.5px solid var(--silver);border-radius:2px;flex:none;
+  display:flex;align-items:center;justify-content:center}
+.rv2 .chk.done{background:var(--ok);border-color:var(--ok)}
+.rv2 .chk.done::after{content:"✓";color:#fff;font-size:10px;font-weight:700}
+
+.rv2 .field{display:grid;grid-template-columns:70px 1fr;gap:7px;align-items:center;margin-bottom:6px}
+.rv2 .field label{font-size:11px;color:var(--sub)}
+.rv2 .field select,.rv2 .field input,.rv2 .field textarea{width:100%;border:1px solid var(--silver);
+  border-radius:var(--r);padding:5px 7px;background:var(--card)}
+.rv2 .field textarea{resize:vertical;min-height:40px}
+.rv2 .field.req label::after{content:" *";color:var(--danger)}
+.rv2 .field .invalid{border-color:var(--danger);background:#FBEDEA}
+.rv2 .hint{font-size:10.5px;color:var(--sub);line-height:1.45;margin:4px 0 0}
+.rv2 .qbtns{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.rv2 .qbtn{border:1px solid var(--silver);background:var(--card);border-radius:2px;
+  padding:3px 8px;font-size:11px;cursor:pointer}
+.rv2 .qbtn:hover{background:var(--mist)}
+.rv2 .rank{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.rv2 .rank-row{display:grid;grid-template-columns:1fr 46px 34px;gap:6px;align-items:center;font-size:11.5px}
+.rv2 .rank-row.top{font-weight:700}
+.rv2 .rank-row .bar{width:100%}
+.rv2 .rank-row.dim{color:var(--sub)}
+.rv2 .rank-row .pick{cursor:pointer}
+.rv2 .editbtns{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
+.rv2 .smallbtn{border:1px solid var(--silver);background:var(--card);border-radius:var(--r);
+  padding:5px 9px;font-size:11.5px;cursor:pointer;display:inline-flex;gap:5px;align-items:center}
+.rv2 .smallbtn:hover{background:var(--mist)}
+.rv2 .smallbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.rv2 .smallbtn.danger{color:var(--danger);border-color:var(--danger)}
+.rv2 .fm{display:flex;justify-content:space-between;gap:8px;font-size:11px}
+.rv2 .fm span{color:var(--sub)}
+
+.rv2 .review-foot{flex:none;border-top:1px solid var(--silver);padding:9px 10px;
+  background:var(--mist);display:flex;flex-direction:column;gap:7px}
+.rv2 .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rv2 .btn{border:1px solid var(--silver);background:var(--card);border-radius:var(--r);
+  padding:9px 10px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;
+  align-items:center;justify-content:center;gap:6px}
+.rv2 .btn:hover{background:var(--paper)}
+.rv2 .btn.dark{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.rv2 .btn.dark:hover{background:var(--body)}
+.rv2 .btn:disabled{opacity:.45;cursor:not-allowed}
+.rv2 .btn.hold{border-style:dashed}
+.rv2 .savehint{font-size:10.5px;color:var(--sub);display:flex;justify-content:space-between;gap:8px}
+.rv2 kbd{border:1px solid var(--silver);border-bottom-width:2px;border-radius:2px;padding:0 4px;
+  font-family:var(--mono);font-size:9.5px}
+
+/* ---------- 하단 도크 ---------- */
+.rv2-dock{flex:none;padding:0 8px 8px;display:flex;flex-direction:column;gap:8px}
+.rv2 .kpis{display:grid;grid-template-columns:repeat(5,1fr) 2fr;gap:8px}
+.rv2 .kpi{background:var(--card);border:1px solid var(--silver);border-radius:var(--r);padding:7px 10px}
+.rv2 .kpi .k{font-size:10px;color:var(--sub);letter-spacing:.04em}
+.rv2 .kpi .v{font-size:19px;font-weight:700;line-height:1.15;margin-top:1px}
+.rv2 .kpi .v small{font-size:11px;font-weight:400;color:var(--sub);margin-left:2px}
+.rv2 .kpi.accent{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.rv2 .kpi.accent .k{color:#A9AEB1}
+.rv2 .kpi.prog{display:flex;flex-direction:column;justify-content:center}
+.rv2 .progbar{height:10px;background:var(--mist);border:1px solid var(--line);border-radius:var(--r);
+  overflow:hidden;margin-top:5px;display:flex}
+.rv2 .progbar i{height:100%;display:block}
+.rv2 .progbar .pok{background:var(--ink)} .rv2 .progbar .phold{background:var(--warn)}
+.rv2 .proglab{display:flex;justify-content:space-between;font-size:9.5px;color:var(--sub);margin-top:3px}
+
+.rv2 .dockgrid{display:grid;grid-template-columns:1.7fr 1fr 1.05fr;gap:8px;height:230px}
+.rv2 .card{background:var(--card);border:1px solid var(--silver);border-radius:var(--r);
+  display:flex;flex-direction:column;min-height:0}
+.rv2 .chead{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);
+  flex:none;flex-wrap:wrap}
+.rv2 .chead h3{margin:0;font-size:11.5px;font-weight:700}
+.rv2 .chead .right{margin-left:auto;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.rv2 .cbody{flex:1 1 auto;min-height:0;overflow:auto}
+.rv2 .searchbar{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);
+  flex-wrap:wrap;align-items:center}
+.rv2 .searchbar input,.rv2 .searchbar select{border:1px solid var(--silver);border-radius:var(--r);
+  padding:4px 7px;font-size:11px}
+.rv2 .searchbar input.q{flex:1;min-width:110px}
+.rv2 .chip{border:1px solid var(--silver);background:var(--card);border-radius:var(--r);
+  padding:2px 8px;font-size:10.5px;cursor:pointer}
+.rv2 .chip[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+
+.rv2 table{border-collapse:collapse;width:100%;font-size:11.5px}
+.rv2 thead th{position:sticky;top:0;background:var(--mist);text-align:left;font-weight:700;
+  color:var(--sub);padding:5px 8px;border-bottom:1px solid var(--silver);white-space:nowrap;
+  font-size:10.5px;letter-spacing:.03em;z-index:1;cursor:pointer;user-select:none}
+.rv2 thead th .arr{font-size:8px;color:var(--ink)}
+.rv2 tbody td{padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.rv2 tbody tr:hover{background:var(--paper);cursor:pointer}
+.rv2 tbody tr.active{background:var(--mist);box-shadow:inset 2px 0 0 var(--ink)}
+.rv2 .rowflags{display:inline-flex;gap:2px;vertical-align:middle}
+.rv2 .rf{width:7px;height:7px;border-radius:50%;display:inline-block}
+.rv2 .rf.s3{background:var(--danger)} .rv2 .rf.s2{background:var(--warn)} .rv2 .rf.s1{background:var(--sub)}
+.rv2 .st{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;padding:1px 6px;
+  border-radius:2px;border:1px solid var(--silver)}
+.rv2 .st.confirmed{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.rv2 .st.hold{border-style:dashed;border-color:var(--warn);color:var(--warn)}
+.rv2 .st.pending{color:var(--sub)}
+.rv2 .st.now{background:var(--mist);border-color:var(--ink);color:var(--ink);font-weight:700}
+
+.rv2 .distro{padding:8px 10px;display:flex;flex-direction:column;gap:5px}
+.rv2 .drow{display:grid;grid-template-columns:78px 1fr 40px;gap:7px;align-items:center;font-size:11px}
+.rv2 .drow .track2{height:9px;background:var(--mist);border:1px solid var(--line)}
+.rv2 .drow .track2 i{display:block;height:100%;background:var(--body)}
+.rv2 .drow.rare .track2 i{background:repeating-linear-gradient(45deg,var(--danger) 0 3px,var(--card) 3px 6px)}
+.rv2 .drow .num{text-align:right}
+.rv2 .drow.rare span:first-child{font-weight:700;color:var(--danger)}
+.rv2 .filemeta{padding:8px 10px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line)}
+.rv2 .livedot{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;
+  animation:rv2pulse 1.6s infinite}
+@keyframes rv2pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ---------- 상태바 · 토스트 · 모달 ---------- */
+.rv2-status{flex:none;height:24px;background:var(--ink);color:var(--line);display:flex;
+  align-items:center;gap:10px;padding:0 10px;font-size:10.5px}
+.rv2-status .sep{width:1px;height:12px;background:#3A4043}
+.rv2-status .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.rv2-status kbd{border-color:#565C60;color:#E4E7E8}
+
+.rv2-toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%) translateY(8px);
+  background:var(--ink);color:#fff;padding:9px 14px;border-radius:3px;font-size:12px;display:flex;
+  align-items:center;gap:12px;opacity:0;pointer-events:none;transition:.2s;z-index:60;
+  box-shadow:0 6px 20px rgba(0,0,0,.28)}
+.rv2-toast.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.rv2-toast .tmsg .m{color:var(--line);display:block;font-size:10.5px}
+.rv2-toast .undo{background:#fff;color:var(--ink);border:0;border-radius:2px;padding:5px 10px;
+  font-size:11.5px;font-weight:700;cursor:pointer}
+
+.rv2-modalwrap{position:fixed;inset:0;background:rgba(21,24,26,.45);display:none;
+  align-items:center;justify-content:center;z-index:80}
+.rv2-modalwrap.on{display:flex}
+.rv2-modal{background:#fff;color:var(--ink);border-radius:var(--r);width:min(640px,92vw);max-height:86vh;
+  display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.35);font-size:13px}
+.rv2-modal .mh{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.rv2-modal .mh h2{margin:0;font-size:14px}
+.rv2-modal .mh button{margin-left:auto;background:none;border:0;font-size:18px;cursor:pointer;color:var(--sub)}
+.rv2-modal .mb{padding:14px 16px;overflow:auto}
+.rv2-modal .mf{padding:10px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+.rv2-modal .reasongrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rv2-modal .reasonopt{border:1px solid var(--silver);border-radius:3px;padding:9px 11px;font-size:12px;
+  cursor:pointer;text-align:left}
+.rv2-modal .reasonopt:hover{background:var(--mist)}
+.rv2-modal .reasonopt.sel{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+
+/* 직접 그린 박스 (revised0807 에서 가져옴) */
+.rv2 .ovdraw{fill:rgba(255,210,74,.12);stroke:#ffd24a;stroke-width:3;stroke-dasharray:6 4}
+@media (prefers-reduced-motion:reduce){.rv2 *{animation:none!important;transition:none!important}}
+
+/* 검토 탭은 화면 전체를 쓴다. .rv2 가 absolute 로 채우려면 기준이 필요하다. */
+main.fullview { position: relative; }
+
+
+
+/* ============================================================
+   좌측 영상 레일 — 영상 사이를 빠르게 오가는 곳
+   ============================================================ */
+.rv2-rail{min-width:0}
+.rv2 .rail-filters{flex:none;padding:6px;border-bottom:1px solid var(--line);
+  display:flex;flex-direction:column;gap:5px}
+.rv2 .rail-filters input,.rv2 .rail-filters select{width:100%;border:1px solid var(--silver);
+  border-radius:var(--r);padding:6px 7px;font-size:11.5px;background:var(--card)}
+.rv2 .rail-chips{display:flex;gap:3px;flex-wrap:wrap}
+.rv2 .rail-chips .chip{padding:2px 6px;font-size:10px}
+.rv2 .rail-selects{display:flex;flex-direction:column;gap:4px}
+.rv2 .rail-list{flex:1 1 auto;min-height:0;overflow-y:auto;padding:16px 5px 5px;
+  display:flex;flex-direction:column;gap:4px}
+.rv2 .rail-item{display:flex;flex-direction:column;gap:3px;width:100%;font:inherit;text-align:left;
+  border:1px solid var(--line);border-left-width:3px;border-left-color:transparent;
+  border-radius:var(--r);background:var(--card);padding:5px 7px;cursor:pointer}
+.rv2 .rail-item:hover{background:var(--mist)}
+.rv2 .rail-item.on{border-color:var(--ink);border-left-color:var(--ink);background:var(--mist)}
+.rv2 .rail-item.st-confirmed{border-left-color:var(--ok)}
+.rv2 .rail-item.st-hold{border-left-color:var(--warn)}
+.rv2 .ri-top{display:flex;align-items:center;gap:5px}
+.rv2 .ri-name{flex:1;min-width:0;font-size:11px;font-weight:700;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.rv2 .ri-ok{color:var(--ok);font-size:10px}
+.rv2 .ri-bot{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--sub)}
+.rv2 .ri-sp{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv2 .ri-bot .st{font-size:9.5px;padding:0 4px}
+
+/* ============================================================
+   영화 모드 — 좌측 레일과 하단 도크를 접고 영상만 크게
+   ============================================================ */
+.rv2.theater .rv2-rail{display:none}
+.rv2.theater .rv2-dock{display:none}
+.rv2.theater .rv2-work{grid-template-columns:minmax(0,1fr) 330px;padding:6px}
+/* 도크를 낮춰 평소에도 영상이 더 크게 보이도록 */
+.rv2 .dockgrid{height:186px;grid-template-columns:1fr 1fr}
+.rv2 .kpi .v{font-size:17px}
+.rv2 .kpi{padding:5px 9px}
+
+/* ============================================================
+   박스 클릭 -> 종 바꾸기 쪽지창
+   ============================================================ */
+.rv2 .boxhit{cursor:pointer}
+.imgwrap.drawing .boxhit{pointer-events:none}
+.rv2 .stage[style*="move"] .boxhit,
+.rv2 .stage[style*="crosshair"] .boxhit{pointer-events:none}
+.rv2 .boxeditor{position:absolute;z-index:20;width:236px;background:var(--card);
+  border:1px solid var(--ink);border-radius:var(--r);box-shadow:0 10px 30px rgba(0,0,0,.35);
+  font-size:12px;color:var(--ink)}
+.rv2 .be-head{display:flex;align-items:center;gap:6px;padding:1px 6px;font-weight:700;
+  font-size:11.5px;background:var(--ink);color:var(--card);border-radius:2px 2px 0 0;
+  justify-content:flex-end;min-height:0}   /* 0811: 검은 머리띠 얇게 */
+.rv2 .boxeditor{cursor:move}   /* 0811: 빈 곳을 끌면 창 이동 */
+.rv2 .be-x{margin-left:auto;background:none;border:0;color:var(--card);font-size:15px;
+  cursor:pointer;line-height:1}
+.rv2 .be-body{padding:8px;display:flex;flex-direction:column;gap:6px}
+.rv2 .be-now{font-size:11px;color:var(--sub)}
+.rv2 .be-now b{color:var(--ink);font-size:12px}
+.rv2 .be-now .m{display:block;font-size:10px}
+.rv2 .be-body select{width:100%;border:1px solid var(--silver);border-radius:var(--r);
+  padding:4px 6px;background:var(--card)}
+.rv2 .be-rank{display:flex;flex-wrap:wrap;gap:3px}
+.rv2 .be-rank .qbtn.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.rv2 .be-btns{display:flex;gap:4px;flex-wrap:wrap}
+.rv2 .be-btns .smallbtn{padding:4px 7px;font-size:11px}
+
+/* 편집 모드 안내줄 — 지금 무슨 모드인지, 어떻게 빠져나오는지 항상 보이게 */
+.rv2 .modebar{margin:6px 0 0;padding:6px 8px;border-radius:var(--r);
+  background:var(--mist);border:1px solid var(--warn);font-size:11px;color:var(--ink);
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rv2 .modebar .qbtn{padding:2px 7px}
+
+
+/* ---- 재생 컨트롤 ----
+   .tbtn.play 가 배경으로 --ink(글자색)를 쓰는 바람에 다크에서 흰 사각형이 됐다.
+   재생 버튼은 어느 테마에서든 파란 바탕에 흰 글씨로 고정한다. */
+.rv2 .tbtn{width:auto;min-width:30px;padding:0 8px;font-size:11.5px;white-space:nowrap}
+.rv2 .tbtn.play{width:auto;padding:0 12px;background:var(--navy2);border-color:var(--navy2);
+  color:#fff;font-weight:700}
+.rv2 .tbtn.play:hover{background:var(--navy2)}
+.rv2 .tbtn.on{background:var(--navy2);border-color:var(--navy2);color:#fff}
+.rv2 .tline .pos b{font-size:13px}
+
+/* ============================================================
+   0810 재배치 — 스위스 그리드
+   * DOM·JS 무변경. grid-area 로 칸 위치만 재배치한다.
+   * 좌: 영상 목록(세로 전체) / 우측 위: 영상 크게 / 우측 아래: 검출 결과 검토
+   * AI 검출 요약·검토 기록 카드(dockgrid)는 홈 대시보드로 이동 → 여기서는 숨김
+   ============================================================ */
+.rv2-work{
+  grid-template-columns:200px minmax(0,1fr);   /* 0811: 좌측 영상 목록 폭 축소 */
+  grid-template-rows:minmax(0,1fr);
+  grid-template-areas:"rail viewer";           /* 0811: 검토 패널 행 제거 (버튼은 툴바로) */
+  gap:12px;padding:12px;
+}
+/* 0811: 확인·보류 버튼 — 상단 툴바에서도 기존 색 유지 */
+.rv2-toolbar .btn{border:1px solid transparent;border-radius:3px;padding:6px 22px;
+  font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center}
+.rv2-toolbar .btn.dark{background:var(--ok);color:#fff}
+.rv2-toolbar .btn.dark:hover{background:var(--ok)}
+.rv2-toolbar .btn.dark:disabled{opacity:.4;cursor:not-allowed}
+.rv2-toolbar .btn.hold{background:#E8B52A;color:#3A2E07;border-style:solid}
+.rv2-toolbar .btn.hold:hover{background:#F2C33F}
+/* 검토 패널(aside)은 내용이 모두 이동·숨김되어 통째로 감춘다 */
+.rv2-work > aside.panel:not(.rv2-rail){display:none}
+/* 0811: '검출 결과 검토' 제목·행 전체 숨김 — 확인/보류 버튼만 남긴다
+   (입력 요소는 DOM에 남아 있어 저장 동작은 그대로 작동) */
+.rv2-work > aside.panel:not(.rv2-rail) > .phead{display:none}
+.rv2-work > aside.panel:not(.rv2-rail) > .review-body{display:none}
+/* 0811: 확인·저장/보류 버튼 아래 안내줄 제거 */
+.rv2 .review-foot .savehint{display:none}
+/* 0811: 영상 목록(레일) 접기 — 하단 ⤢ 버튼으로 접고,
+   왼쪽 가장자리 세로 바(→)를 누르면 다시 나온다 */
+.rv2.no-rail .rv2-rail{display:none}
+/* 0811: ⤢ 를 누르면 메뉴(탭)와 상단 바만 남기고 영상이 화면을 꽉 채운다 */
+.rv2.no-rail .rv2-work{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  grid-template-areas:"viewer";gap:0;padding:0}
+.rv2.no-rail .rv2-work > aside.panel:not(.rv2-rail){display:none}
+.rv2.no-rail .rv2-work > section.panel{border:none;border-radius:0;box-shadow:none}
+.rv2.no-rail .rv2-work > section.panel > .phead{display:none}
+.rv2.no-rail .transport{display:none}
+.rv2 .rail-restore{display:none}
+.rv2.no-rail .rail-restore{display:flex;position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:18px;height:72px;align-items:center;justify-content:center;background:var(--card);
+  border:1px solid var(--silver);border-left:none;border-radius:0 6px 6px 0;cursor:pointer;
+  z-index:40;color:var(--sub);font-size:13px;font-weight:700}
+.rv2.no-rail .rail-restore:hover{background:var(--mist);color:var(--ink)}
+.rv2-work > .rv2-rail{grid-area:rail}
+.rv2-work > section.panel{grid-area:viewer}
+/* 검토 패널: [확인/보류 긴 버튼 2개] → [제목] → [가로 칸들] 순서.
+   버튼 줄이 패널 맨 위 = 영상 바로 아래에 온다. */
+.rv2-work > aside.panel:not(.rv2-rail){
+  grid-area:review;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto auto;
+  grid-template-areas:"foot" "ph" "body";
+}
+/* 0811: 검토 필요 사유 · 이 프레임의 검출 · 시간 일관성 · 선택한 검출 수정 카드 전부 삭제
+   (요소는 DOM에 남아 저장 동작은 유지, 화면에서만 제거) */
+.rv2-work > aside.panel:not(.rv2-rail) > .phead{display:none}
+.rv2-work > aside.panel:not(.rv2-rail) > .review-body{display:none !important}
+.rv2-work > aside.panel:not(.rv2-rail) > .review-foot{
+  grid-area:foot;
+  border-top:none;border-bottom:1px solid var(--line);
+  justify-content:flex-start;background:var(--card);
+}
+/* 확인 = 초록, 보류 = 노랑 — 길고 눈에 띄는 직사각형 */
+.rv2 .review-foot .btnrow{grid-template-columns:1.4fr 1fr;gap:8px}
+.rv2 .review-foot .btn{padding:13px 12px;font-size:14px;border-radius:3px}
+.rv2 .review-foot .btn.dark{background:var(--ok);border-color:var(--ok);color:#fff}
+.rv2 .review-foot .btn.dark:hover{background:var(--ok)}
+.rv2 .review-foot .btn.dark:disabled{background:var(--ok);opacity:.4}
+.rv2 .review-foot .btn.hold{background:#E8B52A;border-color:#E8B52A;border-style:solid;color:#3A2E07}
+.rv2 .review-foot .btn.hold:hover{background:#F2C33F}
+.rv2 .review-foot .btn.hold kbd{border-color:#8a6d1a;color:#3A2E07}
+/* 요약·기록·지표는 모두 홈 화면으로 이동 → 검토에서는 숨겨 영상 공간 확보 */
+.rv2 .dockgrid{display:none}
+.rv2-dock{display:none}
+.rv2 .kpis{gap:16px}
+/* 영상: 창(패널) 좌우를 끝까지 가득 채운다.
+   16:9 비율 그대로 폭=100% 로 확대하고, 세로로 길어지는 만큼
+   검토 화면 전체가 세로 스크롤된다. 여백·검은 띠 없음. */
+/* 0811: 검토 화면은 스크롤 없이 화면 높이에 딱 맞게.
+   영상은 남은 높이 안에서 비율을 지키며 최대로 표시된다. */
+.rv2{overflow-y:hidden}
+.rv2-work{flex:1 1 auto;grid-template-rows:minmax(0,1fr) auto}
+.rv2-work > section.panel{width:auto;max-width:none;justify-self:stretch}
+.rv2 .stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;
+  padding:0;background:#101214;min-height:0}   /* 0811: 영상 영역은 어두운 배경으로 항상 보이게 */
+.rv2 .stage svg{width:100%;height:100%;display:block;background:transparent}
+.rv2 .transport{padding:7px 10px;gap:6px}
+
+/* 칸(패널)은 흰 면 + 가는 경계 + 옅은 그림자로 띄엄띄엄 */
+.rv2 .panel{border-color:var(--line);box-shadow:0 1px 3px rgba(15,25,40,.06)}
+.rv2 .kpi{border-color:var(--line);box-shadow:0 1px 3px rgba(15,25,40,.06)}
+.rv2-toolbar{padding:8px 16px;gap:8px}
+
+/* 영화 모드: 레일 숨김 상태에서도 위(영상)/아래(검토) 두 칸 유지 */
+.rv2.theater .rv2-work{
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"viewer" "review";
+  padding:12px;gap:12px;
+}
+
+/* ============================================================
+   0811: 밝은 테마에서 하단 상태줄 단축키가 안 보이던 문제 수정
+   — 밝은 배경에서는 어두운 글자·테두리로 표시한다
+   ============================================================ */
+.rv2-status{background:var(--mist);color:var(--sub)}
+.rv2-status .sep{background:var(--line)}
+.rv2-status kbd{border-color:var(--silver);color:var(--ink);background:var(--card)}
+
+/* ============================================================
+   0812: 좌측 레일 폴더 트리 — 등록 폴더 > 하위 폴더 > 영상.
+   폴더의 모든 영상 검토가 끝나면 초록 체크가 붙는다.
+   ============================================================ */
+.rv2 .tree-folder{display:flex;align-items:center;gap:5px;width:100%;
+  padding:7px 8px 7px calc(8px + var(--depth,0)*13px);
+  cursor:pointer;user-select:none;font-size:12.5px;color:var(--ink);
+  border-radius:var(--r);margin-top:2px}
+.rv2 .tree-folder:hover{background:var(--mist)}
+.rv2 .tree-folder .tf-arrow{color:var(--sub);font-size:10px;width:10px;flex:none;text-align:center}
+.rv2 .tree-folder .tf-ico{flex:none;font-size:13px}
+.rv2 .tree-folder .tf-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv2 .tree-folder .tf-crumb{color:var(--sub);font-size:10.5px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.rv2 .tree-folder .tf-cnt{margin-left:auto;color:var(--sub);font-size:10.5px;
+  font-variant-numeric:tabular-nums;flex:none}
+.rv2 .tree-folder .tf-check{color:var(--ok);font-weight:700;flex:none;font-size:13px}
+.rv2 .tree-folder.done .tf-name{color:var(--ok)}
+.rv2 .tree-items{display:flex;flex-direction:column;gap:4px;
+  padding:2px 0 6px 10px;margin-left:13px;border-left:1px solid var(--line)}
+
+/* 0812: 영상 전환 페이드 — 다음 영상을 불러오는 동안 살짝 어두워졌다 돌아온다 */
+.rv2 .stage svg{transition:opacity .18s ease}
+.rv2 .stage.switching svg{opacity:.3}

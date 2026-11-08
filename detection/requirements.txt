@@ -1,0 +1,10 @@
+# torch는 환경별 부트스트랩에서 설치한다 (Colab은 사전설치, UBAI는 드라이버에 맞춰 별도)
+ultralytics>=8.3.0
+PytorchWildlife
+PyYAML>=6.0
+opencv-python-headless
+numpy
+pandas
+transformers>=4.44   # DINOv3 분류기(HF)
+timm                 # 대체 백본
+scikit-learn         # 배경 하드네거티브 KMeans 서브타입 / 이진 지표(AUROC·AP)

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>야생동물 모니터링 시스템</title>
+<link rel="icon" href="/favicon.ico?v=blank0928">
+<link rel="stylesheet" href="/static/style.css?v=__VER__">
+<link rel="stylesheet" href="/static/review2.css?v=__VER__">
+</head>
+<body>
+
+<!-- 로그인 화면 -->
+<div id="login-screen" class="login-wrap">
+  <div class="login-box">
+    <h1>야생동물 모니터링 시스템</h1>
+    <div class="env" id="env-label"></div>
+    <input id="lg-user" placeholder="아이디" autocomplete="username">
+    <input id="lg-pass" type="password" placeholder="비밀번호" autocomplete="current-password">
+    <button id="lg-btn">로그인</button>
+    <div id="lg-err" class="err"></div>
+    <div class="lg-alt">처음 오신 분은 <span class="linkb" id="lg-su" role="button" tabindex="0">회원가입</span>을 해 주세요.</div>
+  </div>
+  <!-- 0927(사용자 17:54): 회원가입 — 만든 계정은 작업자 (승인), 바로 로그인 -->
+  <div class="login-box hidden" id="su-box">
+    <h1>회원가입</h1>
+    <input id="su-user" placeholder="아이디 (3~30자 · 글자 · 숫자 · . _ -)" autocomplete="username">
+    <input id="su-name" placeholder="이름 (화면에 보일 이름)" autocomplete="name">
+    <input id="su-pass" type="password" placeholder="비밀번호 (6자 이상 · 숫자만은 안 됨)" autocomplete="new-password">
+    <input id="su-pass2" type="password" placeholder="비밀번호 확인" autocomplete="new-password">
+    <button id="su-btn">가입하고 로그인</button>
+    <div id="su-err" class="err"></div>
+    <div class="lg-alt"><span class="linkb" id="su-back" role="button" tabindex="0">로그인으로</span></div>
+  </div>
+</div>
+
+<!-- 메인 셸 — 0924 목업 사이드바(198px) + 화면 -->
+<div id="app-screen" class="hidden">
+  <aside class="sb" id="sb">
+    <div class="sb-brand">
+      <div><b>국립공원공단</b><span>야생동물 모니터링 시스템</span></div>
+    </div>
+    <div class="sb-user">
+      <div class="sb-who"><span class="sb-rl" id="who-role"></span><b id="who-name"></b></div>
+    </div>
+    <button type="button" class="sb-back" id="nav-back" title="이전 화면으로 (Alt + ←)" disabled>뒤로</button>
+    <nav id="nav"></nav>
+    <div class="sb-upd" id="sb-upd" hidden></div>
+    <div class="sb-quit" id="sb-quit"><button type="button" id="quit-btn" title="서버를 끄고 프로그램을 완전히 종료합니다" onclick="appQuit()">프로그램 종료</button></div>
+    <div class="sb-foot">
+      <div class="sb-noti" id="sb-noti" role="button" tabindex="0" title="알림 목록">알림 <b></b></div>
+      <div class="sb-sync" id="sb-sync"></div>
+      <div class="sb-ip">접속 IP <span id="side-ip">-</span></div>
+      <div class="sb-acts">
+        <span id="logout-btn" role="button" tabindex="0">로그아웃</span>
+      </div>
+    </div>
+  </aside>
+
+  <main id="view">
+    <div class="placeholder">메뉴를 선택하세요.</div>
+  </main>
+
+  <footer id="statusbar"></footer>
+</div>
+
+<script src="/static/ui.js?v=__VER__"></script>
+<script src="/static/prefs.js?v=__VER__"></script>
+<script src="/static/app.js?v=__VER__"></script>
+<script src="/static/notify.js?v=__VER__"></script>
+<script src="/static/work.js?v=__VER__"></script>
+<script src="/static/batch.js?v=__VER__"></script>
+<script src="/static/ksl.js?v=__VER__"></script>
+<script src="/static/detail.js?v=__VER__"></script>
+<script src="/static/record.js?v=__VER__"></script>
+<script src="/static/monitor.js?v=__VER__"></script>
+<script src="/static/hold.js?v=__VER__"></script>
+<script src="/static/scan.js?v=__VER__"></script>
+<script src="/static/review.js?v=__VER__"></script>
+<script src="/static/home.js?v=__VER__"></script>
+<script src="/static/s5e.js?v=__VER__"></script>
+<script src="/static/ai.js?v=__VER__"></script>
+<script src="/static/review2.js?v=__VER__"></script>
+</body>
+</html>

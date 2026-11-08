@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camtrap-detect"
+version = "0.1.0"
+description = "CNNimals STEP2 — 카메라 트랩 영상 동물 검출 (MDV6-rtdetr 파인튜닝)"
+requires-python = ">=3.10"
+dependencies = [
+    # torch는 환경별 부트스트랩에서 설치한다 (Colab 사전설치 / UBAI는 드라이버에 맞춰 별도)
+    "ultralytics>=8.3.0",
+    "PytorchWildlife",
+    "PyYAML>=6.0",
+    "opencv-python-headless",
+    "numpy",
+    "pandas",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# ---------------------------------------------------------------------------
+# PYTHONPATH 대신 이걸 쓰고 싶다면 (저장소 루트에서):
+#     pip install -e .
+# 그러면 `python -m camtrap.*` 이 PYTHONPATH 설정 없이 어디서든 동작한다.
+# 단, Colab에서는 세션마다 다시 설치해야 하므로 노트북은 PYTHONPATH 방식을 쓴다.
+# ---------------------------------------------------------------------------

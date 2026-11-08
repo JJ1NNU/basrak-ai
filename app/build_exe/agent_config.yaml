@@ -1,0 +1,21 @@
+# CamTrap 올리기 도구 설정 — exe 옆에 두고 server_url 만 바꾸면 된다
+env_name: agent
+base_dir: "."
+mode: agent
+paths:
+  work_dir: "work"          # 이 PC 저장소(원본 복사본 work/media · DB · 로그)
+  video_root: "videos"
+  models_dir: "models"
+server:
+  host: "127.0.0.1"
+  port: 8000
+  mock_pipeline: false
+pipeline:
+  fps_sample: 1
+policy:
+  upload_restrict_roots: false
+agent:
+  server_url: "http://<GPU-서버-주소>:<포트>"
+  jpeg_quality: 95
+  chunk_frames: 16
+  poll_sec: 3
